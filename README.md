@@ -41,13 +41,13 @@ Mastery (0 unaware, through 5 can teach it) is stored in the browser. Export it 
 
 Do not edit `lakefile.toml` or `web/` to add a week.
 
-- `content/week0N.json` — the week the site renders. The schema is the one Week 1 uses: `weekNumber`, `id` (`"week0N"`), `title`, `subtitle`, `storyArc`, `estimatedHours`, `subskills`, `diagnostic`, `lessons`. Each lesson names `exercisePath`, `solutionPath`, three hints, Socratic prompts (`predict`, `spot-the-flaw`, `counterexample`, `explain-why`), and `spacedReview`.
+- `content/week0N.json` — the week the site renders. The schema is the one Week 1 uses: `weekNumber`, `id` (`"week0N"`), `title`, `subtitle`, `storyArc`, `estimatedHours` (an integer, or a non-empty string such as `"4–6 hours"`), `subskills`, `diagnostic`, `lessons`. Each lesson names `exercisePath`, `solutionPath`, three hints, Socratic prompts (`predict`, `spot-the-flaw`, `counterexample`, `explain-why`), and `spacedReview`.
 - `Exercises/Week0N/*.lean` — `sorry` stubs whose types are the specs. No `import` of another course file, so the playground can open the file alone.
 - `Solutions/Week0N/*.lean` — the same modules, with the `sorry`s replaced. The axiom audit discovers every `.lean` file under `Solutions/` by walking the directory.
 
 `lakefile.toml` builds both libraries with `globs = ["Exercises.+"]` and `globs = ["Solutions.+"]`. The site loads weeks with `import.meta.glob('../content/week*.json', { eager: true })` and exercise sources with `import.meta.glob('../Exercises/**/*.lean', { query: '?raw', import: 'default', eager: true })`. A missing JSON file stays a roadmap card.
 
-`lake exe checkAxioms` fails if any solution declaration depends on an axiom other than `propext`, `Classical.choice`, or `Quot.sound`. `sorry` is `sorryAx`, so a stubbed solution fails. `lake exe checkAxioms --expect-sorry` fails if that detection itself is broken.
+`lake exe checkAxioms` imports each `Solutions.*` module in its own environment, because the lessons are self-contained and repeat names. It fails if a declaration depends on an axiom other than `propext`, `Classical.choice`, or `Quot.sound`. A module that runs `bv_decide` may also use `Lean.ofReduceBool`, `Lean.trustCompiler`, and the generated `_native.bv_decide` axiom. `sorry` is `sorryAx` and is never allowed. `lake exe checkAxioms --expect-sorry` fails if that detection itself is broken.
 
 ## Teaching with it
 

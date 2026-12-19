@@ -1,7 +1,7 @@
 import { hrefFor } from '../lib/route'
 import { isPracticeComplete } from '../lib/practice'
 import { lessonKey, type Progress } from '../lib/progress'
-import type { RoadmapWeek, WeekFile } from '../content/schema'
+import { formatEstimatedHours, type RoadmapWeek, type WeekFile } from '../content/schema'
 import { SkillMap } from './SkillMap'
 
 type ReadyProps = {
@@ -71,7 +71,7 @@ export function WeekPage(props: WeekPageProps) {
   return (
     <article className="page">
       <p className="eyebrow">
-        Week {week.weekNumber} · about {week.estimatedHours} hours
+        Week {week.weekNumber} · about {formatEstimatedHours(week.estimatedHours)}
       </p>
       <h1>{week.title}</h1>
       <p className="lede">{week.subtitle}</p>

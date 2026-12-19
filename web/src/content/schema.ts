@@ -56,13 +56,16 @@ export type Lesson = {
   spacedReview: SpacedReview[]
 }
 
+/** An integer (`8`) or a phrase such as `"4–6 hours"`. */
+export type EstimatedHours = number | string
+
 export type WeekFile = {
   weekNumber: number
   id: string
   title: string
   subtitle: string
   storyArc: string
-  estimatedHours: number
+  estimatedHours: EstimatedHours
   subskills: Subskill[]
   diagnostic: DiagnosticQuestion[]
   lessons: Lesson[]
@@ -134,6 +137,22 @@ export const ROADMAP: readonly RoadmapWeek[] = [
   },
 ]
 
+const MIN_ESTIMATED_HOURS = 1
+const MAX_ESTIMATED_HOURS = 40
+const TRAILING_HOUR_UNIT = /\s*(?:hours?|hrs?)$/i
+
+export function formatEstimatedHours(value: EstimatedHours): string {
+  if (typeof value === 'number') {
+    return `${value} hrs`
+  }
+  const trimmed = value.trim().replace(/\s+/g, ' ')
+  const withoutUnit = trimmed.replace(TRAILING_HOUR_UNIT, '').trim()
+  if (withoutUnit === '') {
+    return trimmed
+  }
+  return `${withoutUnit} hrs`
+}
+
 export function weekIdFor(weekNumber: number): string {
   return `week${String(weekNumber).padStart(2, '0')}`
 }
@@ -185,6 +204,23 @@ function takeNumber(record: Record<string, unknown>, key: string, where: string)
     return { error: `${where}.${key} must be an integer` }
   }
   return { value }
+}
+
+function takeEstimatedHours(
+  record: Record<string, unknown>,
+  where: string,
+): { error: string } | { value: EstimatedHours } {
+  const value = record.estimatedHours
+  if (typeof value === 'number') {
+    if (!Number.isInteger(value) || value < MIN_ESTIMATED_HOURS || value > MAX_ESTIMATED_HOURS) {
+      return { error: `${where}.estimatedHours must be an integer from ${MIN_ESTIMATED_HOURS} to ${MAX_ESTIMATED_HOURS}` }
+    }
+    return { value }
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    return { value: value.trim() }
+  }
+  return { error: `${where}.estimatedHours must be an integer or a non-empty string` }
 }
 
 function takeStringArray(record: Record<string, unknown>, key: string, where: string): { error: string } | { value: string[] } {
@@ -381,11 +417,8 @@ export function parseWeekFile(value: unknown, sourceName: string): ParseResult {
   if ('error' in subtitle) return { ok: false, message: subtitle.error }
   const storyArc = takeString(value, 'storyArc', sourceName)
   if ('error' in storyArc) return { ok: false, message: storyArc.error }
-  const estimatedHours = takeNumber(value, 'estimatedHours', sourceName)
+  const estimatedHours = takeEstimatedHours(value, sourceName)
   if ('error' in estimatedHours) return { ok: false, message: estimatedHours.error }
-  if (estimatedHours.value < 1 || estimatedHours.value > 40) {
-    return { ok: false, message: `${sourceName}.estimatedHours looks wrong` }
-  }
   if (!Array.isArray(value.subskills) || value.subskills.length === 0) {
     return { ok: false, message: `${sourceName}.subskills must be a non-empty array` }
   }

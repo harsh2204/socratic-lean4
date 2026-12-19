@@ -1,0 +1,739 @@
+{
+  "weekNumber": 5,
+  "id": "week05",
+  "title": "Imperative Verification & Termination",
+  "subtitle": "Well-founded termination, stateful do-programs, and loop invariants with vcgen",
+  "storyArc": "Week 5 is the moment MiniVM stops being a pure function and becomes a machine. Weeks 1–4 built values, an instruction set, a functional interpreter, and state-machine invariants. Engineers now write the dispatcher as a loop: a gas register, a mutable stack, and an add that can fail. Lean will not accept that loop until every recursive call drops a well-founded measure, and vcgen will not accept the imperative body until a loop invariant is true on entry, preserved by one step, and strong enough for the postcondition. The functional exec from earlier weeks is the specification. The do-program is the implementation. Fuel is what makes the implementation terminate even when a jump would not.",
+  "estimatedHours": "5–7 hours",
+  "subskills": [
+    {
+      "id": "w5-structural-vs-wf",
+      "name": "Structural versus well-founded recursion",
+      "description": "Decide whether a MiniVM recursion is justified because a recursive argument is a subterm, or because a separate measure decreases in a well-founded order."
+    },
+    {
+      "id": "w5-termination-by",
+      "name": "Choosing a termination measure",
+      "description": "Attach termination_by to GCD, binary search, and fuel-bounded stepping, naming the Nat (or other well-founded value) that gets smaller."
+    },
+    {
+      "id": "w5-decreasing-by",
+      "name": "Proving the decrease",
+      "description": "Discharge the decreasing_by goal, including Nat.mod_lt for a remainder and the gas obligation gas - 1 < gas."
+    },
+    {
+      "id": "w5-bad-measure",
+      "name": "Rejecting a bad measure",
+      "description": "Spot a constant or increasing measure, and refuse to hide a false decrease behind sorry."
+    },
+    {
+      "id": "w5-option-except",
+      "name": "Option and Except failures",
+      "description": "Choose Option for a missing slot and Except for a named underflow, and read success and failure by cases."
+    },
+    {
+      "id": "w5-state-do",
+      "name": "StateM and Id do-programs",
+      "description": "Thread a stack with StateM, and use mut variables plus for loops in Id, extracting results with Id.run."
+    },
+    {
+      "id": "w5-loop-invariants",
+      "name": "Loop invariants",
+      "description": "State a predicate on the visited prefix that holds before a for or while loop and after every iteration."
+    },
+    {
+      "id": "w5-vcgen",
+      "name": "vcgen and Hoare triples",
+      "description": "Turn a do-program into verification conditions with vcgen invariants … with finish, using ⦃P⦄ prog ⦃Q⦄ triples."
+    },
+    {
+      "id": "w5-bytecode-spec",
+      "name": "Bytecode against a functional spec",
+      "description": "Prove the imperative dispatcher runCode matches exec, including the underflow error and the stack left behind."
+    },
+    {
+      "id": "w5-gas-measure",
+      "name": "Gas as a termination measure",
+      "description": "Bound a while loop by a gas register, and inherit a fuel prefix of the verified dispatcher via List.take."
+    }
+  ],
+  "diagnostic": [
+    {
+      "id": "w5-diag-1",
+      "subskillId": "w5-structural-vs-wf",
+      "difficulty": "easy",
+      "prompt": "codeLen recurses on the tail of an instruction list. What does Lean need before it accepts the definition?",
+      "codeSnippet": "def codeLen : List Instr → Nat\n  | [] => 0\n  | _ :: rest => codeLen rest + 1",
+      "options": [
+        "Nothing else: rest is a subterm of the list, so the recursion is structural.",
+        "termination_by codeLen rest, because the name of the function is the measure.",
+        "decreasing_by omega, because every Nat recursion is well-founded only after a tactic.",
+        "A gas argument, because any function that inspects instructions might loop."
+      ],
+      "correctIndex": 0,
+      "explanation": "Structural recursion is the case where the recursive argument is literally a piece of the input. The tail of a list is such a piece, so Lean accepts codeLen with no measure annotation."
+    },
+    {
+      "id": "w5-diag-2",
+      "subskillId": "w5-bad-measure",
+      "difficulty": "medium",
+      "prompt": "countdown matches on n and calls itself on the predecessor, but the annotation says termination_by 0 with decreasing_by sorry. What has been proved?",
+      "codeSnippet": "def countdown (n : Nat) : Nat :=\n  match n with\n  | 0 => 0\n  | k + 1 => countdown k\ntermination_by 0\ndecreasing_by sorry",
+      "options": [
+        "Nothing about termination. sorry closes the false goal 0 < 0 and hides that the measure does not decrease.",
+        "That countdown terminates, because the match is structural and sorry is only a comment.",
+        "That the measure 0 is well-founded, so every call is legal.",
+        "That countdown diverges, because a sorry definition cannot be evaluated."
+      ],
+      "correctIndex": 0,
+      "explanation": "The body would have been accepted as structural recursion. The constant measure replaces that justification with an obligation 0 < 0, which is false. sorry pretends the obligation is proved. Delete the annotation, or use termination_by n."
+    },
+    {
+      "id": "w5-diag-3",
+      "subskillId": "w5-decreasing-by",
+      "difficulty": "medium",
+      "prompt": "gcd recurses as gcd b (a % b) with termination_by b. Which extra fact makes a % b < b true?",
+      "codeSnippet": "def gcd (a b : Nat) : Nat :=\n  if b = 0 then a else gcd b (a % b)\ntermination_by b",
+      "options": [
+        "b ≠ 0, so the remainder is strictly smaller than the modulus.",
+        "a < b, so the first argument was already the measure.",
+        "a % b = 0, so the next call hits the base case immediately.",
+        "The measure should be a, because Euclid shrinks the larger input."
+      ],
+      "correctIndex": 0,
+      "explanation": "Nat.mod_lt says x % y < y only when 0 < y. The else branch is exactly b ≠ 0. Measuring by a would fail when a < b, because the next first component is b, which is larger."
+    },
+    {
+      "id": "w5-diag-4",
+      "subskillId": "w5-option-except",
+      "difficulty": "easy",
+      "prompt": "An empty MiniVM stack cannot be popped. Why is the result Except String rather than Option?",
+      "codeSnippet": "def pop (stack : List Nat) : Except String (Nat × List Nat) :=\n  match stack with\n  | [] => .error underflowMsg\n  | top :: rest => .ok (top, rest)",
+      "options": [
+        "The caller must see the underflow message. Option can only say that a value is missing.",
+        "Option cannot hold a pair, so the top and the remaining stack would not fit.",
+        "Except rolls the stack back automatically, and Option does not.",
+        "do notation works only for Except, so a later loader could not call pop."
+      ],
+      "correctIndex": 0,
+      "explanation": "Both monads can fail. Option's failure is a single none. Except's failure carries underflowMsg, which is the difference the bytecode loop has to report. A missing slot, where no message is needed, is the Option case."
+    },
+    {
+      "id": "w5-diag-5",
+      "subskillId": "w5-loop-invariants",
+      "difficulty": "medium",
+      "prompt": "sumArray starts acc at 0 and adds each element. Why is acc = values.toList.sum a bad loop invariant?",
+      "codeSnippet": "let mut accumulator : Nat := 0\nfor value in values do\n  accumulator := accumulator + value",
+      "options": [
+        "It is false on entry whenever the array sum is not 0. The invariant has to mention the visited prefix, which is empty at the start.",
+        "It is true on entry and after every step, so vcgen would accept it and then fail the postcondition.",
+        "vcgen only allows invariants that are True.",
+        "Addition overflows Nat, so no invariant about sums can be proved."
+      ],
+      "correctIndex": 0,
+      "explanation": "A loop invariant is checked before the first iteration. At that moment the accumulator is 0 and nothing has been visited. accumulator = visited.sum holds, because both sides are 0. The full sum becomes true only when the visited prefix is the whole array."
+    },
+    {
+      "id": "w5-diag-6",
+      "subskillId": "w5-bytecode-spec",
+      "difficulty": "hard",
+      "prompt": "runCode executes push 5 and then add, starting from the empty stack. add throws. Which error postcondition matches exec?",
+      "codeSnippet": "exec [.push 5, .add] [] = .underflow [5]",
+      "options": [
+        "The message is underflow and the stack is [5]: push already ran, and add fails without popping.",
+        "The message is underflow and the stack is []: an exception always restores the original stack.",
+        "The message is underflow and the stack is [0]: a failed add pushes a zero.",
+        "There is no error: push 5 leaves a one-element stack, and add of one element succeeds."
+      ],
+      "correctIndex": 0,
+      "explanation": "exec runs push first, so the stack is [5] before add. add needs two operands and returns .underflow on that stack. EStateM does not roll the state back. An error postcondition that says the stack is still empty describes a different machine."
+    }
+  ],
+  "lessons": [
+    {
+      "id": "w5-l1",
+      "number": 1,
+      "title": "Termination Proofs",
+      "subskillIds": ["w5-structural-vs-wf", "w5-termination-by", "w5-decreasing-by", "w5-bad-measure"],
+      "exercisePath": "Exercises/Week05/Lesson01_TerminationProofs.lean",
+      "solutionPath": "Solutions/Week05/Lesson01_TerminationProofs.lean",
+      "summary": "Structural recursion covers the instruction list. GCD, binary search, and the gas-bounded stack folder need an explicit measure. A constant measure is not a proof, and sorry is not a repair.",
+      "socraticPrompts": [
+        {
+          "id": "w5-l1-p1",
+          "type": "predict",
+          "prompt": "bsearch recurses on a narrower window and is annotated termination_by hi - lo. On the call that searches to the right of mid, what must be true of the new measure?",
+          "codeSnippet": "bsearch xs target (mid + 1) hi\ntermination_by hi - lo",
+          "options": [
+            "hi - (mid + 1) < hi - lo, so the window width drops.",
+            "mid + 1 < lo, so the lower bound moves left.",
+            "The measure is unchanged, and Lean accepts it because the list is finite.",
+            "hi - lo must be zero before the recursive call, or the search is partial."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If mid is already hi - 1, the right window is empty. Is an empty window a decrease, or did the search fail to terminate?",
+          "wrongHint": "The measure is the width hi - lo, not the lower bound. Check the right-hand call's width against the current width.",
+          "explanation": "An empty window is a decrease: the next call hits the base case lo < hi being false. Termination only needs the width to fall. It does not need the element to be present."
+        },
+        {
+          "id": "w5-l1-p2",
+          "type": "spot-the-flaw",
+          "prompt": "Someone justifies forever by termination_by n and decreasing_by sorry. Where is the flaw?",
+          "codeSnippet": "def forever (n : Nat) : Nat := forever (n + 1)\ntermination_by n\ndecreasing_by sorry",
+          "options": [
+            "The obligation is n + 1 < n, which is false. sorry makes the file compile and the function diverge.",
+            "The flaw is the name forever. Renaming it to step makes the measure legal.",
+            "Nat is not well-founded, so no measure on n can work.",
+            "The call is structural on n + 1, so the sorry is redundant but harmless."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "The function is accepted by the compiler once sorry is there. If #guard is never called, has anyone actually introduced a loop?",
+          "wrongHint": "Look at the recursive argument. Is n + 1 a subterm of n, or a larger Nat?",
+          "explanation": "sorry is a proof, not a bound. The compiled recursion still adds one forever. A repair changes the call so the measure drops, or rejects the program. Silencing the checker is the bug."
+        },
+        {
+          "id": "w5-l1-p3",
+          "type": "counterexample",
+          "prompt": "bsearch [2, 1] 2 0 2 returns none, even though 2 is in the list. Which claim does that refute?",
+          "codeSnippet": "#guard bsearch [2, 1] 2 0 2 = none",
+          "options": [
+            "That termination implies the search finds every element that is present.",
+            "That the window width decreases, because the function returned.",
+            "That hi - lo is a legal measure on Nat.",
+            "That an empty window returns none."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "The list is almost sorted if you swap the two elements. Does one counterexample really separate termination from correctness?",
+          "wrongHint": "The function did return. The question is what the none says about a property you might have wanted.",
+          "explanation": "The measure only shows the recursion stops. Correctness needs a sorted list, so the half that was discarded cannot contain the target. [2, 1] is a witness that an unsorted list breaks the search while the termination proof stays valid."
+        },
+        {
+          "id": "w5-l1-p4",
+          "type": "explain-why",
+          "prompt": "runFuel recurses on gas - 1, not on the program counter. Why is gas the measure that matches MiniVM's stepper?",
+          "codeSnippet": "def runFuel (gas : Nat) (stack : List Nat) : List Nat :=\n  if gas = 0 then stack\n  else runFuel (gas - 1) stack'\ntermination_by gas",
+          "options": [
+            "Every call burns one unit of gas, including a step that leaves the stack the same length. The counter can jump backward; the gas cannot.",
+            "The stack length always drops, so gas is only a comment.",
+            "gas - 1 is structurally a subterm of the pair (gas, stack).",
+            "A program counter measure works as soon as the code array is finite, even if a jump sets it back to zero."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If the stepper forgets to decrement gas, the termination proof still says gas - 1. Would Lean catch the forgotten decrement?",
+          "wrongHint": "Check a step that only burns gas and does not pop. Does any measure other than gas fall on that step?",
+          "explanation": "The decrease proof is an obligation about the value that is actually passed. If the recursive call still uses the old gas, omega cannot prove gas < gas. Measuring the counter would fail for a backward jump even when gas is honest."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Separate two questions: is the recursive argument a subterm, and if not, which Nat gets strictly smaller?"
+        },
+        {
+          "level": 2,
+          "text": "For gcd, the measure is b and the lemma is Nat.mod_lt, which needs 0 < b. For runFuel, the goal is gas - 1 < gas in the branch gas ≠ 0. omega closes that goal."
+        },
+        {
+          "level": 3,
+          "text": "countdown does not need a measure at all: the predecessor in a Nat match is structural. termination_by 0 asks Lean to prove 0 < 0. Delete that annotation instead of proving it with sorry."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "w5-l1-r1",
+          "fromSubskillId": "w2-structural-recursion",
+          "prompt": "In Week 2, folding an instruction list by recursion on the tail needed no measure. Which Week 5 program is the same idea?",
+          "options": [
+            "codeLen, because the tail is a subterm of the code list.",
+            "gcd, because the remainder is a subterm of both inputs.",
+            "runFuel, because gas - 1 is a subterm of the stack.",
+            "bsearch, because mid is a subterm of the list."
+          ],
+          "correctIndex": 0,
+          "explanation": "Week 2's structural recursion is still the right tool when the recursive call is on a constructor argument. codeLen is that pattern. The new cases are the ones where the argument is computed, not projected."
+        },
+        {
+          "id": "w5-l1-r2",
+          "fromSubskillId": "w1-equality",
+          "prompt": "Week 1 treated definitional equality as the reason rfl works. Why does countdown 0 = 0 go through by rfl only after the bad measure is removed?",
+          "options": [
+            "A well-founded annotation compiles to a recursion that is not definitionally the match equation Lean unfolds for structural recursion.",
+            "rfl never works for Nat, in Week 1 or Week 5.",
+            "sorry in a comment changes definitional equality for the whole file.",
+            "0 = 0 is not definitional when the function is named countdown."
+          ],
+          "correctIndex": 0,
+          "explanation": "Structural recursion reduces by the match equations. A termination_by encoding is a different definition, so the same equation may need unfold or simp even when it is true."
+        }
+      ]
+    },
+    {
+      "id": "w5-l2",
+      "number": 2,
+      "title": "Monads and do Notation",
+      "subskillIds": ["w5-option-except", "w5-state-do"],
+      "exercisePath": "Exercises/Week05/Lesson02_MonadsAndDoNotation.lean",
+      "solutionPath": "Solutions/Week05/Lesson02_MonadsAndDoNotation.lean",
+      "summary": "Option is a missing slot, Except is a named failure, StateM is the stack, and Id is the monad under mut and for. Hoare triples record what each helper does to that state.",
+      "socraticPrompts": [
+        {
+          "id": "w5-l2-p1",
+          "type": "predict",
+          "prompt": "slot reads stack[index]?. What is slot [7, 8] 2?",
+          "codeSnippet": "def slot (stack : List Nat) (index : Nat) : Option Nat :=\n  stack[index]?",
+          "options": [
+            "none. The index is past the end, and there is no message to report.",
+            "some 0. A missing element becomes the default Nat.",
+            ".error underflowMsg. Every stack miss is an underflow.",
+            "some 8. Lean indexes lists from the end."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If the caller treats none as underflow and halts the VM, did the type of slot force that policy?",
+          "wrongHint": "Count the cells. Index 2 is the third cell of a two-cell list. What does the ? operator return then?",
+          "explanation": "List indexing with ? returns none out of range. That is an absence, not the underflow error of a pop. The VM may decide later to treat none as a trap; the helper itself does not say so."
+        },
+        {
+          "id": "w5-l2-p2",
+          "type": "spot-the-flaw",
+          "prompt": "A spec for push says the new stack is value :: stack, but the precondition is True. What goes wrong?",
+          "codeSnippet": "⦃ fun _ => True ⦄ push value ⦃ fun _ state => state = value :: stack ⦄",
+          "options": [
+            "stack is not tied to the starting state, so the postcondition can name a stack push never saw.",
+            "True is too strong: vcgen will refuse to start the program.",
+            "push returns the old stack, so the cons is on the wrong side.",
+            "StateM cannot be specified with a Hoare triple."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If the only stack in scope is the argument stack, isn't naming it in the postcondition enough?",
+          "wrongHint": "The precondition is allowed to be True for a program that really does the same thing from every start. The bug is which stack the cons uses.",
+          "explanation": "The state the program reads is the argument of the precondition, not a free variable called stack. fun state => state = stack on entry, and fun _ state => state = value :: stack on exit, is the triple that matches modify (value :: ·)."
+        },
+        {
+          "id": "w5-l2-p3",
+          "type": "counterexample",
+          "prompt": "duplicateTop on [5] yields [5, 5]. Which starting stack shows that the same code does not always duplicate a top?",
+          "codeSnippet": "match ← get with\n| [] => return .error underflowMsg\n| top :: rest => set (top :: top :: rest)",
+          "options": [
+            "The empty stack. There is no top, and the state stays [].",
+            "[0]. Zero cannot be duplicated.",
+            "[5, 5]. Duplicating twice is an error.",
+            "A stack of length 2. duplicateTop only works for length 1."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "The error result is .error, but the state is still []. Is that a successful duplicate of a missing value?",
+          "wrongHint": "Run the match on []. Which branch fires, and does set run?",
+          "explanation": "The empty stack takes the error branch and never calls set. A spec that says the result stack has length one more than the start is false for []. The empty case is its own triple."
+        },
+        {
+          "id": "w5-l2-p4",
+          "type": "explain-why",
+          "prompt": "stackSum is an Id program with a mut accumulator. Why does the Hoare triple use ⦃ True ⦄ and a postcondition only about the result?",
+          "codeSnippet": "⦃ True ⦄ stackSum values ⦃ fun result => result = values.sum ⦄",
+          "options": [
+            "Id has no state parameter. The only thing the program returns is the Nat, and it may start from any values list.",
+            "True means the proof is skipped. vcgen will not generate conditions.",
+            "The accumulator is a second state layer, so the postcondition should be a function of two Nats.",
+            "Id.run changes the theorem, so the triple is about the monad after it is run."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "The mut variable is state. Why isn't the triple a StateM Nat specification?",
+          "wrongHint": "Look at the type of stackSum. Is there a state type argument, or only Id Nat?",
+          "explanation": "mut in Id is elaborated as local state inside the pure computation. The WP for Id is a predicate on the result alone. The loop invariant still talks about the accumulator; it just is not a monadic state layer."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Draw the data each monad returns: Option a value or none, Except a value or a message, StateM a value and a new stack, Id just a value."
+        },
+        {
+          "level": 2,
+          "text": "For push, open with vcgen [push] with finish. The precondition must identify the starting stack. For stackSum, the invariant is that the accumulator equals the sum of the visited prefix."
+        },
+        {
+          "level": 3,
+          "text": "duplicateTop needs two triples. The cons case is result = .ok () and state = top :: top :: rest. The empty case is result = .error underflowMsg and state = []. finish may need a higher ematch limit because of the match."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "w5-l2-r1",
+          "fromSubskillId": "w1-constructors",
+          "prompt": "Week 1 built values by constructors. Which constructor pair is the entire meaning of pop on a non-empty stack?",
+          "options": [
+            "Except.ok of the pair (top, rest), from the cons constructor of the list.",
+            "Option.none of the top, from the nil constructor.",
+            "List.cons of an error string.",
+            "Nat.zero, because pop always returns a default."
+          ],
+          "correctIndex": 0,
+          "explanation": "The equational proofs in this lesson are Week 1 reasoning: match on the list constructors and say which Except constructor comes out. The new layer is only which monad that constructor lives in."
+        },
+        {
+          "id": "w5-l2-r2",
+          "fromSubskillId": "w4-state-invariants",
+          "prompt": "Week 4 invariants said what stays true of a machine state. What plays that role for push?",
+          "options": [
+            "The postcondition state = value :: stack, given that the pre-state was stack.",
+            "The fact that push returns Unit, so no invariant is expressible.",
+            "underflowMsg, because every state update can fail.",
+            "The length of the code list, which push does not read."
+          ],
+          "correctIndex": 0,
+          "explanation": "A Hoare triple is an invariant about one call: if the state has this shape, it has that shape afterwards. Week 4's machine invariant is the same idea stretched across a transition."
+        }
+      ]
+    },
+    {
+      "id": "w5-l3",
+      "number": 3,
+      "title": "Loop Invariants with vcgen",
+      "subskillIds": ["w5-loop-invariants", "w5-vcgen"],
+      "exercisePath": "Exercises/Week05/Lesson03_LoopInvariantsWithVCGen.lean",
+      "solutionPath": "Solutions/Week05/Lesson03_LoopInvariantsWithVCGen.lean",
+      "summary": "vcgen splits a do loop into an invariant goal and one verification condition per check. Sum, max, membership, and the stack loader each need a predicate about the visited prefix.",
+      "socraticPrompts": [
+        {
+          "id": "w5-l3-p1",
+          "type": "predict",
+          "prompt": "sumArray's invariant is accumulator = visited.sum. After the loop, visited is the whole array. What does that invariant become?",
+          "codeSnippet": "⦃ True ⦄ sumArray values ⦃ fun result => result = values.toList.sum ⦄",
+          "options": [
+            "The postcondition. The returned accumulator is the sum of every element.",
+            "accumulator = 0, because the loop variable goes out of scope.",
+            "True, because vcgen erases invariants when the loop ends.",
+            "accumulator = values.size, because sum counts elements."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "The for loop iterates an Array, but visited is a List. Does the final equality still mention the array, or only the list view?",
+          "wrongHint": "When the suffix becomes empty, visited ++ suffix is the original collection. Substitute that into the invariant.",
+          "explanation": "vcgen's for-loop invariant is a predicate of the elements already consumed. At the end those elements are values.toList, so accumulator = values.toList.sum is exactly the postcondition. The array and the list are glued by toList."
+        },
+        {
+          "id": "w5-l3-p2",
+          "type": "spot-the-flaw",
+          "prompt": "listMax updates best only when best < value, and someone writes the invariant ∀ v, v ∈ visited → v < best. What fails?",
+          "codeSnippet": "if best < value then\n  best := value",
+          "options": [
+            "The element just taken may be equal to best. It is in the prefix, and it is not strictly smaller.",
+            "The invariant is too weak, because it never mentions the elements still to come.",
+            "vcgen rejects < in invariants and only allows ≤.",
+            "best starts at 0, so the invariant is false for the empty prefix."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If all elements are distinct, strict < holds for this particular list. Is the invariant still the wrong specification?",
+          "wrongHint": "Take visited = [3] and best = 3. The update did not run, because 3 < 3 is false. Is 3 < 3 true?",
+          "explanation": "The preserved fact is an upper bound, value ≤ best, not a strict bound. Equality is the case the if does not update. The empty prefix makes any ∀ over visited vacuously true, so the start is not the problem."
+        },
+        {
+          "id": "w5-l3-p3",
+          "type": "counterexample",
+          "prompt": "contains sets hit to true and never clears it. After the prefix [4], while searching for 7, hit is still false. Which proposed invariant is already false in that state?",
+          "codeSnippet": "let mut hit := false\nfor value in values do\n  if value = target then\n    hit := true",
+          "options": [
+            "hit = true. The flag is still false, because 4 is not the target.",
+            "hit = true ↔ target ∈ visited. Both sides are false, so the biconditional holds.",
+            "target ∈ visited → hit = true. The premise is false, so the implication holds.",
+            "hit = false. That matches the state, so it is not the claim that already failed."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "hit = false matches this state. Why is it still a bad invariant for the rest of the loop?",
+          "wrongHint": "A false premise makes an implication true. Check hit = true against the actual flag before you throw out the biconditional.",
+          "explanation": "At visited = [4], target = 7, and hit = false, the biconditional is false ↔ false, and the implication's premise is false. Both hold. hit = true does not. hit = false matches this step and then dies on the later step that sees 7 and leaves the flag true. The invariant that survives every step is the biconditional."
+        },
+        {
+          "id": "w5-l3-p4",
+          "type": "explain-why",
+          "prompt": "loadStack conses each value onto the front of the stack. Why does the invariant use visited.reverse, not visited?",
+          "codeSnippet": "for value in values do\n  modify (value :: ·)\n-- post: state = values.reverse ++ stack",
+          "options": [
+            "The first value pushed is buried under later ones, so the visited prefix appears in reverse on the stack.",
+            "reverse is how vcgen prints every list invariant, even for sums.",
+            "StateM reverses the stack on get, so the invariant has to undo that.",
+            "The original stack is reversed too, so both sides need reverse."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "Appending visited without reverse would be right for a snoc-stack. Is the bug in the invariant or in the choice of cons?",
+          "wrongHint": "Simulate [1, 2] starting from []. After 1 the stack is [1]. After 2 it is [2, 1]. Which list is that?",
+          "explanation": "Cons puts the newest element at the head. The visited prefix [1, 2] therefore sits on the stack as [2, 1], which is visited.reverse ++ original. The invariant is describing the code that was written, not an abstract stack."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Write the invariant as a function of the visited prefix first. Check it on the empty prefix, then on a one-element prefix, before you give it to vcgen."
+        },
+        {
+          "level": 2,
+          "text": "The shape is vcgen [program] invariants · fun visited _ state => … with finish. Max needs ≤. contains needs hit = true ↔ target ∈ visited. The loader needs visited.reverse ++ stack. finish may need (branches := 64) (ematch := 30)."
+        },
+        {
+          "level": 3,
+          "text": "Do not put the whole input in the invariant. At the start the visited list is []. The full postcondition appears only when vcgen instantiates visited with the entire collection."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "w5-l3-r1",
+          "fromSubskillId": "w3-functional-spec",
+          "prompt": "Week 3 specified sum by a recursive function on lists. What is the Week 5 invariant saying, relative to that spec?",
+          "options": [
+            "The accumulator equals the Week 3 sum of the prefix consumed so far.",
+            "The accumulator equals the Week 3 sum of the suffix still to come.",
+            "vcgen replaces the Week 3 function, so the recursive sum is no longer the spec.",
+            "The invariant is the syntax of the for loop, not a proposition about sums."
+          ],
+          "correctIndex": 0,
+          "explanation": "The functional sum is still the specification. The invariant says the imperative accumulator has already computed that spec on a prefix. When the prefix is everything, the two agree."
+        },
+        {
+          "id": "w5-l3-r2",
+          "fromSubskillId": "w4-state-invariants",
+          "prompt": "Week 4 asked which facts a transition preserves. Which Week 5 fact is the one a single for-iteration must preserve?",
+          "options": [
+            "The loop invariant, instantiated at the prefix extended by the current element.",
+            "The postcondition of the whole program, already, before the loop starts.",
+            "True, because grind preserves every fact automatically.",
+            "The gas register, even in a for loop that does not mention gas."
+          ],
+          "correctIndex": 0,
+          "explanation": "One iteration is one transition. Preservation is: invariant at visited implies invariant at visited ++ [current]. vcgen emits that goal; the invariant you choose is what makes it true."
+        }
+      ]
+    },
+    {
+      "id": "w5-l4",
+      "number": 4,
+      "title": "Verified Bytecode Loop",
+      "subskillIds": ["w5-bytecode-spec", "w5-gas-measure", "w5-vcgen"],
+      "exercisePath": "Exercises/Week05/Lesson04_VerifiedBytecodeLoop.lean",
+      "solutionPath": "Solutions/Week05/Lesson04_VerifiedBytecodeLoop.lean",
+      "summary": "exec is the functional specification of push and add. runCode is the for-loop dispatcher in EStateM. A gas while-loop terminates by the gas register, and List.take fuel inherits the dispatcher proof.",
+      "socraticPrompts": [
+        {
+          "id": "w5-l4-p1",
+          "type": "predict",
+          "prompt": "exec_append says running a prefix, then the suffix, equals running the concatenation. If the prefix underflows, what is exec of the concatenation?",
+          "codeSnippet": "exec (prefixCode ++ suffixCode) stack =\n  match exec prefixCode stack with\n  | .ok stack' => exec suffixCode stack'\n  | .underflow stack' => .underflow stack'",
+          "options": [
+            ".underflow of the stack where the prefix failed. The suffix never runs.",
+            ".ok of that same stack. Underflow is discarded when more code remains.",
+            "exec of the suffix on the original stack. The prefix is skipped.",
+            ".underflow [], because failure clears the stack before the suffix."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If the suffix is empty, the concatenation is the prefix. Does the underflow branch still agree with exec of the prefix alone?",
+          "wrongHint": "The match has two cases. The question is the .underflow branch, not the .ok branch.",
+          "explanation": "A failed prefix aborts the program. The suffix is not executed, and the stack is the one exec already recorded on the error. The empty suffix is the same fact: underflow stays underflow."
+        },
+        {
+          "id": "w5-l4-p2",
+          "type": "spot-the-flaw",
+          "prompt": "The dispatcher invariant says exec visited stack = .ok state, and also that the original stack is still state. Where does that break?",
+          "codeSnippet": "exec visited stack = .ok state ∧ state = stack",
+          "options": [
+            "On the first push. exec of a push prefix is .ok of a longer stack, so state = stack becomes false.",
+            "On the empty prefix. exec [] stack is not .ok stack.",
+            "On underflow only. Successful pushes really do keep the original stack.",
+            "Nowhere. Push writes the operand and leaves the stack pointer alone."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "Maybe the second conjunct was meant only on the error path. Does moving it into the error postcondition fix a push that already happened?",
+          "wrongHint": "Evaluate exec [.push 1] [] and the state runCode actually has. Are they the original []?",
+          "explanation": "The original stack is the starting point, not an invariant of later states. After push, both exec and the machine hold value :: stack. The error postcondition must use that later stack too: push 5 then a failing add leaves [5], not []."
+        },
+        {
+          "id": "w5-l4-p3",
+          "type": "counterexample",
+          "prompt": "pushOnes burns one gas and conses 1 each iteration, starting from []. Which spec is false for count = 2?",
+          "codeSnippet": "while gas > 0 do\n  gas := gas - 1\n  modify (1 :: ·)",
+          "options": [
+            "The final stack is [1, 1, 1]. Two iterations push twice.",
+            "The final length is 2.",
+            "gas ends at 0.",
+            "Each iteration decreases the gas measure."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "Off-by-one: if the loop tests gas > 0 after the decrement, would you get three pushes? Read the code as written.",
+          "wrongHint": "Start gas = 2, stack = []. Write the state after each iteration. How many conses happen?",
+          "explanation": "The body runs once per unit of gas. Two units produce [1, 1], length 2, and gas 0. [1, 1, 1] is the result of count = 3. The invariant length + gas = count rules the off-by-one out."
+        },
+        {
+          "id": "w5-l4-p4",
+          "type": "explain-why",
+          "prompt": "runFueled_spec is runCode_spec applied to code.take fuel. Why is that a gas bound rather than a second dispatcher proof?",
+          "codeSnippet": "runCode (code.take fuel)",
+          "options": [
+            "The dispatcher is already verified for every code list. A fuel limit is just a shorter list, so the same theorem applies.",
+            "List.take inserts a while loop, and vcgen rechecks that loop from scratch.",
+            "take fuel proves termination of jumps, because the list gets shorter inside exec.",
+            "The suffix that was cut off still runs, but its exec is ignored."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "A real interpreter fetches with a program counter until gas is zero, even if the code list is longer. Is take the same machine?",
+          "wrongHint": "runCode_spec quantifies over every code : List Instr. Is code.take fuel some list of instructions?",
+          "explanation": "exec and runCode do not know why the list has that length. Fuel, in this lesson, is the decision to fetch only a prefix. The while-loop gas meter is a different program, proved by a decreasing gas measure, not by reuse of the for-loop theorem."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Prove exec_append by induction on the prefix before you touch the do loop. The dispatcher invariant is that sentence, with the current stack as the result of the visited prefix."
+        },
+        {
+          "level": 2,
+          "text": "runCode_spec is vcgen [runCode, applyAdd] invariants · fun visited suffix _ state => exec visited stack = .ok state ∧ exec (visited ++ suffix) stack = exec suffix state, then simp_all [exec, exec_append]. Underflow triples use the error half of ⦃ Q ; E ⦄."
+        },
+        {
+          "level": 3,
+          "text": "pushOnes needs two invariant alternatives: WhileInvariant.ofInvariantAndBreak (fun gas state => state.length + gas = count) (fun gas _ => gas = 0), and .ofMeasure fun gas => gas. Discharge with finish (branches := 64) (ematch := 30)."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "w5-l4-r1",
+          "fromSubskillId": "w3-interpreter",
+          "prompt": "Week 3's interpreter was a recursive function on the code list. What is it called in this lesson, and what is it not?",
+          "options": [
+            "It is exec, the specification. runCode is the imperative program that must be shown equal to it.",
+            "It is runCode. exec is only a test harness for #guard.",
+            "It is pushOnes. The instruction list is no longer part of the spec.",
+            "Week 3's function is unused, because vcgen does not need a functional spec."
+          ],
+          "correctIndex": 0,
+          "explanation": "The recursive interpreter remains the meaning of the bytecode. Week 5 adds a second definition, the loop, and a theorem that they agree, including on underflow."
+        },
+        {
+          "id": "w5-l4-r2",
+          "fromSubskillId": "w2-induction",
+          "prompt": "Week 2 induction on a list splits nil and cons. Which lemma in this lesson is that split?",
+          "options": [
+            "exec_append, inducting on the prefix and then casing on push versus add.",
+            "pushOnes_spec, because gas is a list.",
+            "The #guard on a three-instruction program, because a test is an induction.",
+            "applyAdd_ok, which inducts over every stack of length less than 2."
+          ],
+          "correctIndex": 0,
+          "explanation": "The append lemma is ordinary list induction plus a case split on the instruction and on whether the stack has two operands. The vcgen script uses that lemma; it does not replace it."
+        }
+      ]
+    },
+    {
+      "id": "w5-l5",
+      "number": 5,
+      "title": "Week 5 Assessment",
+      "subskillIds": ["w5-decreasing-by", "w5-state-do", "w5-vcgen", "w5-bytecode-spec"],
+      "exercisePath": "Exercises/Week05/Assessment05.lean",
+      "solutionPath": "Solutions/Week05/Assessment05.lean",
+      "summary": "One fuel counter, one summing do-loop, one push loader, and one failing add. The assessment is the same three obligations as the week: a measure that decreases, an invariant vcgen can use, and a state transition that matches its functional step.",
+      "socraticPrompts": [
+        {
+          "id": "w5-l5-p1",
+          "type": "predict",
+          "prompt": "fuelCount returns 0 when fuel = 0 and otherwise fuelCount (fuel - 1) + 1. If the decrease proof is accepted, what should fuelCount fuel equal?",
+          "codeSnippet": "def fuelCount (fuel : Nat) : Nat :=\n  if fuel = 0 then 0 else fuelCount (fuel - 1) + 1\ntermination_by fuel",
+          "options": [
+            "fuel. Each unit of fuel contributes one to the count.",
+            "0. The recursion always reaches the base case and the + 1 is not part of the result.",
+            "fuel - 1. The last unit is consumed and not counted.",
+            "1. A termination measure collapses every input to the base value."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "Termination says the function returns. It does not by itself say the result equals fuel. What extra argument is that equality?",
+          "wrongHint": "Compute fuelCount 2 by hand: it is (fuelCount 1) + 1, and fuelCount 1 is (fuelCount 0) + 1.",
+          "explanation": "The measure gets the definition accepted. The equality fuelCount fuel = fuel is a separate induction on fuel, using the two branches of the if. Termination is not that theorem."
+        },
+        {
+          "id": "w5-l5-p2",
+          "type": "spot-the-flaw",
+          "prompt": "A classmate measures fuelCount by fuel + 1. The body still subtracts one. What is wrong with the measure?",
+          "codeSnippet": "termination_by fuel + 1\n-- recursive call on fuel - 1",
+          "options": [
+            "Nothing mathematical: (fuel - 1) + 1 < fuel + 1 when fuel ≠ 0. The measure is needlessly shifted, not illegal.",
+            "fuel + 1 increases, so the call on fuel - 1 is larger.",
+            "Lean rejects every measure that is not the recursive argument itself.",
+            "fuel + 1 is not a Nat, so it has no well-founded order."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If the shifted measure is legal, why does the lesson insist on termination_by fuel?",
+          "wrongHint": "Compare the measure at the recursive argument with the measure at fuel. Is (fuel - 1) + 1 smaller than fuel + 1?",
+          "explanation": "Adding one to both sides preserves the inequality. The flaw in a bad measure is a false decrease, like termination_by 0 or termination_by fuel on a call with fuel + 1. A shifted-but-faithful measure is noisy, and the direct measure is the one to write, but it is not the same bug."
+        },
+        {
+          "id": "w5-l5-p3",
+          "type": "counterexample",
+          "prompt": "loadPushes [1, 2] onto [9] should finish at [2, 1, 9]. Which postcondition does [1, 2, 9] kill?",
+          "codeSnippet": "⦃ fun state => state = stack ⦄\nloadPushes values\n⦃ fun _ state => state = values.reverse ++ stack ⦄",
+          "options": [
+            "state = values ++ stack. That predicts [1, 2, 9], and the loader actually conses.",
+            "state = values.reverse ++ stack. That predicts [2, 1, 9].",
+            "state = stack. The original suffix is still there.",
+            "The result value is Unit. The loader returns no Nat."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "Both lists contain the same numbers. Is a verifier allowed to ignore order?",
+          "wrongHint": "Cons puts 1 down first, then 2 on top. Read the list from the head.",
+          "explanation": "[1, 2, 9] would be the result of appending, or of a snoc stack. The counterexample is the actual head of the stack after two pushes. Order is part of the specification."
+        },
+        {
+          "id": "w5-l5-p4",
+          "type": "explain-why",
+          "prompt": "applyAdd on [2] throws and leaves [2]. Why is the success postcondition fun _ _ => False the right one for that triple, not a second stack equation?",
+          "codeSnippet": "⦃ fun state => state = [] ⦄\napplyAdd\n⦃ fun _ _ => False ; fun error state => error = underflowMsg ∧ state = [] ⦄",
+          "options": [
+            "This starting state always takes the throw branch, so a normal return is impossible. False says no success result is claimed.",
+            "False means the program is partial and vcgen should skip it.",
+            "The success postcondition is ignored whenever an error postcondition is present.",
+            "False means the stack is cleared, because False is the empty state."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "On a two-element stack the same function does return. Why isn't False then too strong for the function as a whole?",
+          "wrongHint": "The triple is not a spec of applyAdd from every state. Read the precondition.",
+          "explanation": "A Hoare triple is conditional. From the empty stack, applyAdd throws, so the success postcondition can be False and the interesting facts sit in the error postcondition. From a two-element stack the success triple is a different theorem, and its error postcondition can be False instead."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Treat the four sorries as the four lessons: a decreasing_by for fuel, an induction for fuelCount_eq, a prefix invariant for the sum and the loader, and a vcgen triple for applyAdd."
+        },
+        {
+          "level": 2,
+          "text": "fuel - 1 < fuel uses Nat.sub_lt once you know 0 < fuel from fuel ≠ 0. The sum invariant is visited.sum. The loader invariant is visited.reverse ++ stack. applyAdd from [] is the error triple; from two cells it is the success triple."
+        },
+        {
+          "level": 3,
+          "text": "fuelCount_eq is induction on fuel, simplifying the if. Do not try to get that equality from termination_by alone. vcgen [applyAdd] with finish (branches := 32) (ematch := 20) closes both add triples."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "w5-l5-r1",
+          "fromSubskillId": "w4-simulation",
+          "prompt": "Week 4's simulation said every concrete step matches the abstract machine. Which assessment theorem is that statement for a single add?",
+          "options": [
+            "applyAdd_ok: from two operands, the EStateM step yields the same stack as the functional step.",
+            "fuelCount_eq: the fuel counter simulates the stack.",
+            "sumPushed_spec: the sum simulates a jump.",
+            "The #guard on step .add [], because a failing test is a simulation proof."
+          ],
+          "correctIndex": 0,
+          "explanation": "step is the abstract transition. applyAdd is the concrete one. The Hoare triple is the simulation for that one instruction, and the loader triple is the simulation for a sequence of pushes."
+        },
+        {
+          "id": "w5-l5-r2",
+          "fromSubskillId": "w2-induction",
+          "prompt": "Week 2 induction was the tool for 'the recursive function equals this closed form.' Which assessment goal is that, rather than a vcgen goal?",
+          "options": [
+            "fuelCount fuel = fuel.",
+            "sumPushed_spec, whose proof is an invariant rather than an induction you write by hand.",
+            "applyAdd_underflow, which is one match and no recursive function.",
+            "The termination measure itself, which is the closed form."
+          ],
+          "correctIndex": 0,
+          "explanation": "fuelCount is structurally a recursion on Nat, and the equality is the Week 2-style induction. The do-programs are the Week 5-style proofs: you supply an invariant and vcgen does the induction over the loop."
+        }
+      ]
+    }
+  ]
+}

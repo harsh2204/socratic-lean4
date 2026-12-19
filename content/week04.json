@@ -1,0 +1,724 @@
+{
+  "weekNumber": 4,
+  "id": "week04",
+  "title": "State Machines, Protocols & Bitvectors",
+  "subtitle": "Inductive invariants, counterexamples to induction, and bv_decide bit-level proofs",
+  "storyArc": "Week 4 is the chapter where MiniVM stops being a collection of data structures and becomes a machine. Weeks 1–3 gave you propositions, inductive types, and verified structures for the operand stack and memory. Here the fetch–execute loop is a transition system: Init, Step, and Reachable. You prove safety by induction on traces, then meet the fact that makes verification a craft: a property can be true of every reachable state and still fail as an inductive invariant. The boot firmware's charge bound is the example. You find the counterexample to induction, strengthen the invariant until the induction goes through, and carry that move into a guest/driver lock protocol, where mutual exclusion needs the same strengthening before you can conclude that every register write on every trace belongs to the lock holder. The last move drops to the bits. Lean 4.37's bv_decide checks that the assembler's 16-bit and 32-bit encodings round-trip, and that the 8-bit adder the boot path uses does not wrap when the operands stay inside the architectural bound.",
+  "estimatedHours": "5–7 hours",
+  "subskills": [
+    {
+      "id": "w4-transition-systems",
+      "name": "Transition systems",
+      "description": "Model a deterministic step function and a nondeterministic step relation, and tell a fixed point from a real transition."
+    },
+    {
+      "id": "w4-reachability-safety",
+      "name": "Reachability and safety",
+      "description": "Define Reachable as the smallest set containing Init and closed under Step, and prove a safety property by induction on that predicate."
+    },
+    {
+      "id": "w4-cti-strengthening",
+      "name": "Counterexamples to induction",
+      "description": "Distinguish a property that is true on reachable states from an inductive invariant, exhibit a counterexample to induction, and strengthen the invariant until the induction succeeds."
+    },
+    {
+      "id": "w4-protocol-mutex",
+      "name": "Protocol mutual exclusion",
+      "description": "Specify a lock protocol as a nondeterministic transition relation and prove mutual exclusion for every reachable state via a stronger lock invariant."
+    },
+    {
+      "id": "w4-trace-authorization",
+      "name": "Authorization along traces",
+      "description": "Prove that a state change on an arbitrary trace, such as a device-register write, is performed by the agent the invariant says is allowed to do it."
+    },
+    {
+      "id": "w4-bitvec-layout",
+      "name": "Instruction bit layout",
+      "description": "Pack opcode and operand fields into BitVec 16 and BitVec 32 with BitVec.append and recover them with extractLsb'."
+    },
+    {
+      "id": "w4-bv-decide",
+      "name": "bv_decide bit-level proofs",
+      "description": "Close fixed-width BitVec goals with bv_decide, including encode/decode round-trips and overflow-free bounds stated with ule."
+    }
+  ],
+  "diagnostic": [
+    {
+      "id": "w4-diag-1",
+      "subskillId": "w4-transition-systems",
+      "difficulty": "easy",
+      "prompt": "The core is already halted. What is the next configuration?",
+      "codeSnippet": "def step (program : List Op) (config : Config) : Config :=\n  if config.halted then config\n  else match program[config.pc]? with\n    | none => { config with halted := true }\n    | some .halt => { config with halted := true }\n    | _ => config\n\n#check step sampleProgram { pc := 3, acc := 4, halted := true }",
+      "options": [
+        "The same configuration: pc = 3, acc = 4, halted = true",
+        "pc becomes 4 and acc stays 4",
+        "halted flips back to false so the opcode at pc 3 can run",
+        "The function does not return, because a halted core has no successor"
+      ],
+      "correctIndex": 0,
+      "explanation": "The if tests halted before any fetch. true selects the same configuration, so a halted core is a fixed point of step."
+    },
+    {
+      "id": "w4-diag-2",
+      "subskillId": "w4-reachability-safety",
+      "difficulty": "easy",
+      "prompt": "You want pc ≤ program.length for every state the machine can actually reach. Which argument matches the definition of Reachable?",
+      "codeSnippet": "inductive Reachable (program : List Op) : Config → Prop where\n  | init : Reachable program init\n  | step : Reachable program config → Reachable program (step program config)",
+      "options": [
+        "Induction on Reachable: the bound holds at init, and one step preserves it",
+        "A single #guard on sampleProgram, because every program behaves like that one",
+        "Contradiction from Reachable.init alone, with no use of the step constructor",
+        "bv_decide, because the bound is a bitvector equality"
+      ],
+      "correctIndex": 0,
+      "explanation": "Reachable is the smallest set containing init and closed under step. An inductive proof on that predicate is exactly 'init is safe, and step stays safe.'"
+    },
+    {
+      "id": "w4-diag-3",
+      "subskillId": "w4-cti-strengthening",
+      "difficulty": "medium",
+      "prompt": "bootStep increments both registers while pc < 10, and otherwise stutters. Which state is a counterexample to induction for acc ≤ 10?",
+      "codeSnippet": "def bootStep (state : BootState) : BootState :=\n  if state.pc < 10 then { pc := state.pc + 1, acc := state.acc + 1 }\n  else state\n\ndef AccSafe (state : BootState) : Prop := state.acc ≤ 10",
+      "options": [
+        "{ pc := 0, acc := 10 }: safe now, and the successor has acc = 11",
+        "{ pc := 10, acc := 10 }: safe now, and the successor stutters",
+        "{ pc := 0, acc := 0 }: the initial state, whose successor is still safe",
+        "{ pc := 10, acc := 11 }: already unsafe, so it does not test preservation"
+      ],
+      "correctIndex": 0,
+      "explanation": "A CTI must satisfy the property and step to a state that does not. pc = 10 does not step, so acc stays 10. pc = 0 and acc = 10 is still ≤ 10, but the guard fires and acc becomes 11."
+    },
+    {
+      "id": "w4-diag-4",
+      "subskillId": "w4-protocol-mutex",
+      "difficulty": "medium",
+      "prompt": "The guest already holds the lock and is inside the critical section. The driver attempts acquire. What does the protocol allow?",
+      "codeSnippet": "inductive PStep : PState → PState → Prop where\n  | acquire {state} (agent : Agent) :\n      state.lock = .free → cs state agent = false →\n        PStep state (doAcquire agent state)\n  | release {state} (agent : Agent) :\n      state.lock = .held agent → cs state agent = true →\n        PStep state (doRelease agent state)",
+      "options": [
+        "Nothing: acquire demands lock = free, and the lock is held by the guest",
+        "The driver enters, so both agents are in the critical section",
+        "The driver becomes the holder and the guest flag is cleared automatically",
+        "devReg is zeroed and the lock returns to free"
+      ],
+      "correctIndex": 0,
+      "explanation": "acquire is enabled only from free. A held lock has no acquire successor, so the driver cannot enter beside the guest by this rule."
+    },
+    {
+      "id": "w4-diag-5",
+      "subskillId": "w4-bitvec-layout",
+      "difficulty": "medium",
+      "prompt": "The 16-bit encoding stores the 12-bit immediate above the 4-bit opcode. What is the opcode field of this word?",
+      "codeSnippet": "def encode16 (opcode : BitVec 4) (immediate : BitVec 12) : BitVec 16 :=\n  BitVec.append immediate opcode\n\ndef decodeOpcode16 (word : BitVec 16) : BitVec 4 :=\n  word.extractLsb' 0 4\n\n#eval decodeOpcode16 (encode16 (2 : BitVec 4) (7 : BitVec 12))",
+      "options": [
+        "2, the low 4 bits",
+        "7, the immediate",
+        "2 shifted left by 4",
+        "0, because append discards the opcode"
+      ],
+      "correctIndex": 0,
+      "explanation": "BitVec.append immediate opcode places opcode in the least significant 4 bits. extractLsb' 0 4 reads those bits back."
+    },
+    {
+      "id": "w4-diag-6",
+      "subskillId": "w4-bv-decide",
+      "difficulty": "hard",
+      "prompt": "MiniVM's address adder is 8 bits wide. What is (200 : BitVec 8) + (100 : BitVec 8)?",
+      "codeSnippet": "#guard ((200 : BitVec 8) + (100 : BitVec 8)) = (44 : BitVec 8)\n#guard ((200 : BitVec 8).zeroExtend 16 + (100 : BitVec 8).zeroExtend 16)\n  = (300 : BitVec 16)",
+      "options": [
+        "44, because 300 does not fit and the sum wraps modulo 256",
+        "300, because BitVec addition is the same operation as Nat addition",
+        "200, because the second operand is truncated to 0",
+        "0, because any overflowing add is defined to return zero"
+      ],
+      "correctIndex": 0,
+      "explanation": "BitVec n addition is modulo 2^n. 200 + 100 = 300 and 300 − 256 = 44. The 16-bit sum of the zero-extended operands is the unwrapped 300, which is why the two widths disagree exactly when the 8-bit add wraps."
+    }
+  ],
+  "lessons": [
+    {
+      "id": "w4-l1",
+      "number": 1,
+      "title": "Transition systems",
+      "subskillIds": ["w4-transition-systems", "w4-reachability-safety"],
+      "exercisePath": "Exercises/Week04/Lesson01_TransitionSystems.lean",
+      "solutionPath": "Solutions/Week04/Lesson01_TransitionSystems.lean",
+      "summary": "MiniVM's accumulator core is a deterministic step function. Reachable collects every configuration a boot from init can enter, and safety is a property proved by induction on that predicate. A scheduler that may either retire an instruction or tick the clock is nondeterministic: safety has to survive both successors, which is why the embedded configuration of every schedule is still a Reachable core state.",
+      "socraticPrompts": [
+        {
+          "id": "w4-l1-p1",
+          "type": "predict",
+          "prompt": "sampleProgram is [add 2, add 3, halt], and run sampleProgram 3 init is halted with acc = 5. What is run sampleProgram 4 init?",
+          "codeSnippet": "def sampleProgram : List Op := [.add 2, .add 3, .halt]\n#guard run sampleProgram 3 init = { pc := 2, acc := 5, halted := true }",
+          "options": [
+            "The same halted configuration. step does not move a halted core.",
+            "pc becomes 3 and acc stays 5",
+            "The halt opcode runs again and acc resets to 0",
+            "The fourth step is stuck and run does not terminate"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "Suppose the fourth step fetches whatever is past the halt. Why doesn't the match arm for halt, or the fall-off-the-end arm, get a chance to run?",
+          "wrongHint": "If you advanced pc: look at the first if in step. It mentions halted and returns before the match.",
+          "explanation": "After three steps the flag is true, and step returns its input whenever halted is true. A fourth step is the identity."
+        },
+        {
+          "id": "w4-l1-p2",
+          "type": "explain-why",
+          "prompt": "Why does acc never decrease on a single step, for every program rather than only sampleProgram?",
+          "codeSnippet": "theorem acc_step_le (program : List Op) (config : Config) :\n    config.acc ≤ (step program config).acc",
+          "options": [
+            "The only opcode that writes acc is add, and it adds a Nat, so the new acc is at least the old one. Every other arm leaves acc alone.",
+            "Because sampleProgram's immediates are positive, and every other program is a permutation of it",
+            "Because pc increases, and acc is defined to equal pc",
+            "Because a halted core is the only configuration we ever step"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "add's immediate is a Nat, so it cannot be negative. What would break the lemma if immediate were an Int that could be negative?",
+          "wrongHint": "If you answered from the sample program: the theorem quantifies over program. The proof has to case-split the fetch, not unfold sampleProgram.",
+          "explanation": "nop, halt, a missing fetch, and an already-halted core copy acc. add replaces it with acc + immediate, and n ≤ n + immediate for every Nat immediate."
+        },
+        {
+          "id": "w4-l1-p3",
+          "type": "counterexample",
+          "prompt": "step has one successor. SysStep does not. Which pair of successors shows the boot state is nondeterministic?",
+          "codeSnippet": "inductive SysStep (program : List Op) : SysState → SysState → Prop where\n  | exec {state} : SysStep program state { state with cfg := step program state.cfg }\n  | tick {state} : SysStep program state { state with time := state.time + 1 }",
+          "options": [
+            "exec, which steps the core and leaves time at 0, and tick, which leaves the core and sets time to 1",
+            "Two exec steps, because the opcode match could return either add or halt",
+            "tick with time = 1 and tick with time = 2, from the same state, in one step",
+            "There is no such pair: the scheduler is deterministic because the core is"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If step happens to be the identity, exec and tick might be the same state. Which field still separates them?",
+          "wrongHint": "If you picked two ticks: one application of tick adds exactly 1. The second successor has to be a different constructor.",
+          "explanation": "Both constructors are enabled at every state. Their results differ in time (0 versus 1) even when step does not change the configuration."
+        },
+        {
+          "id": "w4-l1-p4",
+          "type": "explain-why",
+          "prompt": "A schedule may tick as often as it likes. Why is the core configuration inside any reachable schedule still a Reachable state of the deterministic machine?",
+          "codeSnippet": "theorem scheduler_cfg_reachable (program : List Op) (state : SysState)\n    (hReach : SysReachable program state) : Reachable program state.cfg",
+          "options": [
+            "init lines up with the core's init, exec applies the core's step, and tick does not change cfg",
+            "Because time is always 0 on a reachable schedule, so tick is dead code",
+            "Because SysReachable is defined to be the same inductive as Reachable",
+            "Because every tick also increments pc"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "Does this theorem say anything about time? Could a reachable schedule have an enormous clock and a core that has only executed twice?",
+          "wrongHint": "If you said tick is impossible: read the tick arm again. It is a legal SysStep from every state, including reachable ones.",
+          "explanation": "By induction on SysReachable. The init case is the core's init. exec is exactly Reachable.step. tick keeps cfg, so the induction hypothesis is already the goal."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Treat Reachable like a list. init is the empty trace. The step constructor is cons. An induction gives you a base case at boot and a hypothesis about the configuration before this step."
+        },
+        {
+          "level": 2,
+          "text": "For a one-step lemma, case-split config.halted and then the fetch program[config.pc]?. The add arm is the only one that needs Nat.le_add_right or Nat.le_succ. fetch_index_lt is the structural recursion that turns a some fetch into index < program.length."
+        },
+        {
+          "level": 3,
+          "text": "pc_step_bounded: in the nop and add arms, simp [step, hHalt, hFetch] leaves pc + 1 ≤ program.length. Close it with Nat.succ_le_of_lt (fetch_index_lt program config.pc op hFetch). The halt, none, and already-halted arms do not move pc, so the old bound is the new bound. scheduler_cfg_reachable is induction on SysReachable, then cases on exec versus tick."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "w4-l1-sr1",
+          "fromSubskillId": "w2-structural-induction",
+          "prompt": "Week 2: you proved a property of every List by cases on nil and cons. Reachable has two constructors, init and step. What is the corresponding proof?",
+          "options": [
+            "Induction on the Reachable derivation: one case for init, one case that uses the result for the previous configuration",
+            "A single rewrite of init, because step is only notation",
+            "Cases on Bool, because halted is the only inductive type in the file",
+            "Recursion on the Nat accumulator, which is not an index of Reachable"
+          ],
+          "correctIndex": 0,
+          "explanation": "The induction principle of an inductive predicate is the same shape you used on lists. nil corresponds to init. cons corresponds to step, whose tail is the shorter derivation."
+        },
+        {
+          "id": "w4-l1-sr2",
+          "fromSubskillId": "w3-list-bounds",
+          "prompt": "Week 3: a list index is only meaningful below the length. The core's pc is an index into program. Which statement is the safety property you already know how to want?",
+          "options": [
+            "Every reachable configuration satisfies pc ≤ program.length",
+            "Every configuration whatsoever satisfies pc = 0",
+            "acc ≤ program.length, with no relation to how far the pc has moved",
+            "program.length = 0, because a verified machine has no code"
+          ],
+          "correctIndex": 0,
+          "explanation": "The fetch program[pc]? is the same kind of lookup as a list index. The invariant that keeps the lookup honest is pc ≤ program.length, proved for reachable states rather than for an arbitrary Config."
+        }
+      ]
+    },
+    {
+      "id": "w4-l2",
+      "number": 2,
+      "title": "Invariant strengthening",
+      "subskillIds": ["w4-cti-strengthening", "w4-reachability-safety"],
+      "exercisePath": "Exercises/Week04/Lesson02_InvariantStrengthening.lean",
+      "solutionPath": "Solutions/Week04/Lesson02_InvariantStrengthening.lean",
+      "summary": "The boot firmware counts to bootFuel by stepping pc and acc together. acc ≤ bootFuel is true of every reachable state. It is not inductive: a state with a small pc and an acc already at the bound steps to an unsafe acc. That state is a counterexample to induction. Coupling the registers, pc = acc ∧ pc ≤ bootFuel, is inductive and implies the bound the manual asked for.",
+      "socraticPrompts": [
+        {
+          "id": "w4-l2-p1",
+          "type": "predict",
+          "prompt": "You try to prove ∀ state, AccSafe state → AccSafe (bootStep state) by splitting on whether pc < bootFuel. Does that goal close?",
+          "codeSnippet": "def AccSafe (state : BootState) : Prop := state.acc ≤ bootFuel\n\ndef bootStep (state : BootState) : BootState :=\n  if state.pc < bootFuel then { pc := state.pc + 1, acc := state.acc + 1 }\n  else state",
+          "options": [
+            "No. From acc ≤ bootFuel you do not get acc + 1 ≤ bootFuel, and the guard does not mention acc.",
+            "Yes. Every state with acc ≤ bootFuel has pc ≤ bootFuel, so the increment is safe.",
+            "Yes. bootStep never changes acc.",
+            "No, because bootInit itself already has acc > bootFuel."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "Replace the goal with pc ≤ bootFuel. The guard is now about the same variable you increment. Does that version go through?",
+          "wrongHint": "If you thought every safe state has pc ≤ bootFuel: AccSafe does not mention pc. A state can have pc = 0 and acc = bootFuel.",
+          "explanation": "In the stepping branch the goal is acc + 1 ≤ bootFuel from acc ≤ bootFuel. Nat arithmetic refuses, and nothing else in AccSafe helps. The stuttering branch is fine, which is why the failure is local to the increment."
+        },
+        {
+          "id": "w4-l2-p2",
+          "type": "counterexample",
+          "prompt": "Which state witnesses that AccSafe is not inductive?",
+          "codeSnippet": "#guard bootStep { pc := 0, acc := bootFuel } = { pc := 1, acc := bootFuel + 1 }\n#guard decide (¬ (bootFuel + 1 ≤ bootFuel))",
+          "options": [
+            "{ pc := 0, acc := bootFuel }: AccSafe holds, bootStep produces acc = bootFuel + 1",
+            "{ pc := bootFuel, acc := bootFuel }: AccSafe holds, and bootStep leaves it there",
+            "{ pc := 0, acc := 0 }: AccSafe holds, and the successor is also safe",
+            "{ pc := bootFuel + 1, acc := bootFuel + 1 }: already outside AccSafe"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "That witness is not reachable from bootInit. Does a CTI have to be reachable for it to block an inductive proof?",
+          "wrongHint": "If you chose the state that has already finished the loop: bootStep stutters there, so the successor is still safe. A CTI's successor must fail the property.",
+          "explanation": "Induction requires the property of every predecessor, reachable or not. { pc := 0, acc := bootFuel } is a legal predecessor of an unsafe state, so the implication is false even though that predecessor never shows up in a real boot."
+        },
+        {
+          "id": "w4-l2-p3",
+          "type": "spot-the-flaw",
+          "prompt": "A classmate says: 'AccSafe holds of every reachable state, and induction proves facts about every reachable state, so induction on Reachable with motive AccSafe must go through.' Where is the flaw?",
+          "codeSnippet": "theorem accSafe_reachable (state : BootState) (h : Reachable state) : AccSafe state := by\n  induction h with\n  | init => exact Nat.zero_le _\n  | step _ ih =>\n      -- ih : AccSafe previous\n      -- need AccSafe (bootStep previous)\n      sorry",
+          "options": [
+            "The step case only knows AccSafe of the previous reachable state. bootStep's preservation lemma demands AccSafe of an arbitrary state, which is exactly the lemma the CTI refutes.",
+            "There is no flaw. Delete the sorry and the goal is true by rfl.",
+            "The flaw is the init case: bootInit has acc = bootFuel",
+            "The flaw is that Reachable has no induction principle"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If you are only handed a reachable predecessor, the CTI is not among them. Why can't you pattern-match on the Reachable proof inside the preservation argument and ignore unreachable states?",
+          "wrongHint": "If you blamed init: bootInit is { pc := 0, acc := 0 }, and 0 ≤ bootFuel is the easy case. The sorry is in the step case.",
+          "explanation": "You may use reachability of the predecessor, but a bare AccSafe hypothesis does not carry the pc = acc coupling you need to know the increment still fits. That is why the motive of the induction has to be the stronger Coupled, not AccSafe itself."
+        },
+        {
+          "id": "w4-l2-p4",
+          "type": "explain-why",
+          "prompt": "Coupled says pc = acc and pc ≤ bootFuel. Why does the stepping branch preserve the equality?",
+          "codeSnippet": "def Coupled (state : BootState) : Prop :=\n  state.pc = state.acc ∧ state.pc ≤ bootFuel",
+          "options": [
+            "Both registers grow by 1, so adding 1 to each side of pc = acc gives the successor equality",
+            "acc is unchanged in the stepping branch, so the old equality is copied",
+            "pc ≤ bootFuel implies pc = acc for every BootState",
+            "The stepping branch is impossible whenever Coupled holds"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "Suppose the firmware added 2 to acc and 1 to pc. Coupled as written would fail on the first step from bootInit. Which half would break, the equality or the bound?",
+          "wrongHint": "If you said acc is unchanged: read the stepping arm. It is { pc := pc + 1, acc := acc + 1 }.",
+          "explanation": "From pc = acc, rewrite to get pc + 1 = acc + 1. The bound is a separate fact: pc < bootFuel is what the if gave you, and Nat.succ_le_of_lt turns it into pc + 1 ≤ bootFuel."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Prove PcBound first. Its guard mentions pc, so the stepping branch is exactly the hypothesis Nat.succ_le_of_lt needs. AccSafe has no such guard. The CTI is any state with pc < bootFuel and acc = bootFuel."
+        },
+        {
+          "level": 2,
+          "text": "accSafe_has_cti: refine ⟨{ pc := 0, acc := bootFuel }, …⟩. The safe half is Nat.le_refl. For the unsafe half, rfl computes bootStep, then Nat.not_succ_le_self bootFuel refuses bootFuel + 1 ≤ bootFuel. not_accSafe_inductive is that witness applied to the claimed ∀."
+        },
+        {
+          "level": 3,
+          "text": "coupled_step: obtain ⟨hEq, hBound⟩. unfold bootStep and split. Stepping branch: ⟨by rw [hEq], Nat.succ_le_of_lt hLt⟩. Stuttering branch: the same pair. accSafe_reachable is coupled_implies_accSafe applied to coupled_reachable. Rewrite acc to pc with rw [← hEq], because the equality is pc = acc."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "w4-l2-sr1",
+          "fromSubskillId": "w1-implication",
+          "prompt": "Week 1: from A → B and a proof of A you get B. Coupled implies AccSafe. You have Coupled for a reachable state. What do you still have to supply?",
+          "options": [
+            "A proof of Coupled state → AccSafe state, then apply it",
+            "A fresh CTI, because implication only works on unreachable states",
+            "Nothing: Coupled and AccSafe are the same proposition",
+            "An appeal to bv_decide, because ≤ on Nat is a bitvector goal"
+          ],
+          "correctIndex": 0,
+          "explanation": "The safety theorem is ordinary implication elimination. The work was proving the antecedent for every reachable state. The consequent is one rewrite."
+        },
+        {
+          "id": "w4-l2-sr2",
+          "fromSubskillId": "w3-operation-invariants",
+          "prompt": "Week 3: an operation on a data structure has to re-establish the invariant for every input that satisfied it, not only the inputs your tests built. What is the same demand here?",
+          "options": [
+            "bootStep must preserve Coupled for an arbitrary BootState that satisfies it, including states no boot will reach",
+            "bootStep must preserve Coupled only for bootInit",
+            "The invariant only needs to be true after the last step, so intermediate states can break it",
+            "A #guard of one trace replaces the preservation lemma"
+          ],
+          "correctIndex": 0,
+          "explanation": "An inductive invariant is preserved by the operation from every satisfying state. Tests and #guards only see the reachable ones. The CTI is the satisfying state your tests never build."
+        }
+      ]
+    },
+    {
+      "id": "w4-l3",
+      "number": 3,
+      "title": "Protocol safety",
+      "subskillIds": ["w4-protocol-mutex", "w4-trace-authorization"],
+      "exercisePath": "Exercises/Week04/Lesson03_ProtocolSafety.lean",
+      "solutionPath": "Solutions/Week04/Lesson03_ProtocolSafety.lean",
+      "summary": "The guest and the device driver share devReg. acquire, release, and write are a nondeterministic protocol. Mutual exclusion is true on every reachable state and false as an inductive invariant: a free lock with a stale driver flag lets the guest acquire into a double critical section. LockInv, which ties the holder to the flags, is inductive, implies mutual exclusion, and is what makes an arbitrary register change attributable to the holder.",
+      "socraticPrompts": [
+        {
+          "id": "w4-l3-p1",
+          "type": "predict",
+          "prompt": "From initP, the guest acquires and then the driver acquires. What does runTrace return?",
+          "codeSnippet": "#guard runTrace initP [.acquire .guest, .acquire .driver] = none\n#guard apply initP (.write .guest 5) = none",
+          "options": [
+            "none. The second acquire sees a held lock.",
+            "some, with both guestCS and driverCS true",
+            "some, with the driver holding the lock and the guest flag cleared",
+            "some, with devReg = 5, because the failed acquire still writes"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "The same trace with a release between the two acquires succeeds. What did release restore that the second acquire needs?",
+          "wrongHint": "If you expected both flags true: apply checks lock == free before doAcquire. After the guest acquires, that check is false.",
+          "explanation": "acquire is refused unless the lock is free and the caller is outside. The guest's acquire makes the lock held, so the driver's acquire returns none and the trace stops."
+        },
+        {
+          "id": "w4-l3-p2",
+          "type": "counterexample",
+          "prompt": "Mutex holds of mutexCTI, whose lock is free, guestCS is false, and driverCS is true. Which step breaks Mutex?",
+          "codeSnippet": "def mutexCTI : PState where\n  lock := .free\n  guestCS := false\n  driverCS := true\n  devReg := 0",
+          "options": [
+            "Guest acquire: the lock was free and the guest was outside, so both flags become true",
+            "Guest release: release is what clears flags",
+            "A write of 0: changing devReg clears both flags",
+            "No step breaks it. Mutex is inductive."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "LockInv already rules mutexCTI out, because a free lock must have both flags false. Why is that extra conjunct legal to add if the property you care about is only Mutex?",
+          "wrongHint": "If you chose release: release requires lock = held agent. mutexCTI's lock is free, so release is not enabled.",
+          "explanation": "doAcquire guest sets guestCS and leaves driverCS. The precondition of acquire is satisfied, and the successor has both flags true. That is a CTI for Mutex."
+        },
+        {
+          "id": "w4-l3-p3",
+          "type": "spot-the-flaw",
+          "prompt": "A review comment says the write rule checks cs, so no invariant is needed to conclude that a write is authorized. What does that check fail to say?",
+          "codeSnippet": "| write {state} (agent : Agent) (value : Nat) :\n    cs state agent = true → PStep state (doWrite state value)",
+          "options": [
+            "cs true does not, by itself, mean lock = held agent. A stale flag would authorize a write for an agent who does not hold the lock.",
+            "The check is dead code: write is enabled even when cs is false",
+            "doWrite ignores value, so the register cannot change",
+            "The flaw is that write should also require lock = free"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "On a reachable state, could that stale flag actually be true? What lemma turns reachability into 'cs true means you are the holder'?",
+          "wrongHint": "If you said write ignores the flag: the arrow is a precondition. PStep.write is not a theorem when cs is false.",
+          "explanation": "The rule stops a write when the flag is false. It does not relate the flag to the lock. LockInv plus cs_implies_holder is the missing direction, and it is available only after you know the state is reachable or already satisfies LockInv."
+        },
+        {
+          "id": "w4-l3-p4",
+          "type": "explain-why",
+          "prompt": "devReg changes on some step from a reachable state. Why must the lock be held by an agent who is inside the critical section?",
+          "codeSnippet": "theorem devReg_change_by_holder …\n    (hChanged : state'.devReg ≠ state.devReg) :\n    ∃ agent, state.lock = .held agent ∧ cs state agent = true",
+          "options": [
+            "acquire and release copy devReg, so they contradict the inequality. write requires cs, and LockInv turns cs into lock = held.",
+            "Every step sets devReg to 0, so a change means the state was unreachable",
+            "time advanced, and the clock is stored in devReg",
+            "Both agents write on every step, so the witness is arbitrary"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "acquire's next state is built by { state with lock := …, guestCS := … }. Why is devReg definitionally the old devReg, with no lemma about Nat?",
+          "wrongHint": "If you blamed the clock: this protocol has no time field. The only constructor that writes devReg is write.",
+          "explanation": "Cases on PStep. The acquire and release successors agree with the old devReg, so hChanged applied to rfl is absurd. The write case has cs state agent = true, and cs_implies_holder uses LockInv of the reachable pre-state."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "LockInv is a match on the lock. Project it before you step: lockInv_free, lockInv_guest, and lockInv_driver turn a lock equality into the two flag facts. Mutex is then 'both flags true is impossible', by Bool.noConfusion on false = true."
+        },
+        {
+          "level": 2,
+          "text": "lockInv_step cases on PStep, then on the agent. For guest acquire, lockInv_free gives driverCS = false, and doAcquire sets guestCS to true, so the held-guest conjuncts are rfl and that flag. write does not touch the lock or the flags: simpa [LockInv, doWrite] using hInv."
+        },
+        {
+          "level": 3,
+          "text": "The CTI is mutexCTI. Mutex holds because guestCS = false contradicts both-true. PStep.acquire .guest rfl rfl is enabled. The successor has both flags true, so simp [Mutex, doAcquire, mutexCTI] at the Mutex hypothesis closes the negation. devReg_change_by_holder: cases, False.elim (hChanged rfl) on acquire and release, and ⟨agent, cs_implies_holder …, hIn⟩ on write."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "w4-l3-sr1",
+          "fromSubskillId": "w1-negation",
+          "prompt": "Week 1: ¬P is P → False. Mutex is ¬ (guestCS = true ∧ driverCS = true). You assumed that conjunction. What finishes the proof?",
+          "options": [
+            "Produce false = true from the invariant's flag fact and one side of the conjunction, then Bool.noConfusion",
+            "Rewrite Mutex to True, because a lock protocol cannot fail",
+            "Ignore the assumption: negation is proved by rfl",
+            "Appeal to Classical.choice, because Bool has no constructors"
+          ],
+          "correctIndex": 0,
+          "explanation": "A proof of a negation is a function from the bad fact to False. LockInv gives you a flag that is false. The assumption says that flag is true. false = true has no constructor, which is Bool.noConfusion."
+        },
+        {
+          "id": "w4-l3-sr2",
+          "fromSubskillId": "w2-constructor-inversion",
+          "prompt": "Week 2: if you know a value was built by an inductive type, cases splits into its constructors and there are no other possibilities. PStep has three constructors. A proof that devReg changed must eliminate which of them?",
+          "options": [
+            "All three. acquire and release are the impossible ones, and write is the one that supplies the agent.",
+            "Only init, because devReg starts at 0",
+            "Only acquire, because taking the lock is what writes the register",
+            "None: a change of devReg is an axiom, not a constructor"
+          ],
+          "correctIndex": 0,
+          "explanation": "Inversion is exhaustive. You do not get to look only at write. The other two constructors are ruled out because they copy devReg, and what remains is the writer."
+        }
+      ]
+    },
+    {
+      "id": "w4-l4",
+      "number": 4,
+      "title": "Bitvectors and bv_decide",
+      "subskillIds": ["w4-bitvec-layout", "w4-bv-decide"],
+      "exercisePath": "Exercises/Week04/Lesson04_BitvectorsAndBVDecide.lean",
+      "solutionPath": "Solutions/Week04/Lesson04_BitvectorsAndBVDecide.lean",
+      "summary": "The assembler packs a MiniVM instruction with BitVec.append and reads fields back with extractLsb'. bv_decide checks the 16-bit and 32-bit round-trips, the opcode mask, and the fact that an 8-bit add of two values ≤ 100 agrees with the same add at 16 bits. Concrete literals show the wrap that the bound is there to prevent: 200 + 100 is 44 in 8 bits and 300 in 16. bv_decide may trust the compiler through a generated _native.bv_decide axiom; it does not use sorry.",
+      "socraticPrompts": [
+        {
+          "id": "w4-l4-p1",
+          "type": "predict",
+          "prompt": "What is (200 : BitVec 8) + (100 : BitVec 8)?",
+          "codeSnippet": "#guard ((200 : BitVec 8) + (100 : BitVec 8)) = (44 : BitVec 8)\n#guard ((200 : BitVec 8).zeroExtend 16 + (100 : BitVec 8).zeroExtend 16) = (300 : BitVec 16)",
+          "options": [
+            "44",
+            "300",
+            "256",
+            "0"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "The 16-bit computation really is 300. If BitVec addition were a single Nat operation, those two guards could not both be true. What does the width on the type change?",
+          "wrongHint": "If you answered 300: that is the sum of the zero-extended values, whose type is BitVec 16. The first guard is an 8-bit add.",
+          "explanation": "8-bit addition is modulo 256. 300 − 256 = 44. Zero-extending first gives a 16-bit addition, which has room for 300."
+        },
+        {
+          "id": "w4-l4-p2",
+          "type": "explain-why",
+          "prompt": "Why does x.ule 100 = true, and the same for y, let you conclude that the 16-bit sum equals (x + y).zeroExtend 16?",
+          "codeSnippet": "theorem bounded_add_no_wrap (x y : BitVec 8)\n    (hx : x.ule 100 = true) (hy : y.ule 100 = true) :\n    x.zeroExtend 16 + y.zeroExtend 16 = (x + y).zeroExtend 16",
+          "options": [
+            "Both operands are at most 100, so their sum is at most 200, which is below 256. The 8-bit add does not wrap, and wrapping was the only way the two widths could disagree.",
+            "ule 100 forces both bitvectors to be the literal 100, so the goal is a concrete equality",
+            "zeroExtend always commutes with addition, with no side condition",
+            "The hypothesis is a Prop inequality, and bv_decide ignores hypotheses"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "Drop the hypotheses and keep the same conclusion. The guards with 200 and 100 are a counterexample. What does bv_decide do with a goal that is false?",
+          "wrongHint": "If you dropped the bound: the comment above the guards is the counter-model. 44 zero-extended is not 300.",
+          "explanation": "low_bits_match_wrap says the low 8 bits always agree with the wrapping add. They agree with the unwrapped sum only when there is no carry out of those 8 bits. ule 100 + ule 100 cannot produce that carry. bv_decide wants the Bool fact written as ⋯ = true."
+        },
+        {
+          "id": "w4-l4-p3",
+          "type": "spot-the-flaw",
+          "prompt": "A decode for the immediate shifts right by 4 and forgets to narrow to 12 bits, returning a BitVec 16. What goes wrong with the round-trip?",
+          "codeSnippet": "def encode16 (opcode : BitVec 4) (immediate : BitVec 12) : BitVec 16 :=\n  BitVec.append immediate opcode\n\n-- proposed:\ndef decodeImmWide (word : BitVec 16) : BitVec 16 :=\n  word >>> 4",
+          "options": [
+            "The result still has width 16, so it cannot equal the original BitVec 12, and the low bits of this wide result are the immediate only after you truncate",
+            "Nothing. >>> 4 deletes the opcode and the types match",
+            "append puts the opcode in the high bits, so a right shift duplicates it",
+            "The shift throws away the immediate and keeps the opcode"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "extractLsb' 4 12 is (word >>> 4).setWidth 12, which is what bv_decide normalizes to. Why is the setWidth part of the spec, not an implementation detail?",
+          "wrongHint": "If you thought the types already match: immediate has type BitVec 12. A function that returns BitVec 16 cannot be the left-hand side of an equality with that immediate.",
+          "explanation": "The architectural immediate is 12 bits. Shifting a 16-bit word right by 4 leaves a 16-bit word whose low 12 bits are the field and whose high 4 bits are zero. The round-trip statement is equality at width 12, so the decode has to narrow."
+        },
+        {
+          "id": "w4-l4-p4",
+          "type": "predict",
+          "prompt": "encode32 lays the word out as immediate ++ rs ++ rd ++ opcode, with opcode in the low 8 bits. What does extractLsb' 0 8 read?",
+          "codeSnippet": "def encode32 (opcode : BitVec 8) (rd rs : BitVec 4) (immediate : BitVec 16) : BitVec 32 :=\n  BitVec.append immediate (BitVec.append rs (BitVec.append rd opcode))",
+          "options": [
+            "opcode",
+            "rd",
+            "rs",
+            "The low 8 bits of immediate"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "rd sits at bits [11:8], which is extractLsb' 8 4. If you used extractLsb' 8 8, whose bits would you mix together?",
+          "wrongHint": "If you picked the immediate: it is the most significant 16 bits, append's left argument, not the low 8.",
+          "explanation": "Each append puts its second argument in the low bits. The innermost second argument is opcode, width 8, so bits [7:0] are the opcode."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "mnemonic_roundtrip does not need bv_decide. cases mnemonic <;> rfl. The bitvector theorems do. bv_decide will treat your own definitions as opaque unless you unfold them, and it will then show a spurious counterexample."
+        },
+        {
+          "level": 2,
+          "text": "Round-trips: unfold the encoder, the decoders, and then bv_decide. The 16-bit mask is unfold encode16, then bv_decide. Bounds are already in the bitvector fragment: pass the ule hypotheses as ⋯ = true and call bv_decide with no unfold."
+        },
+        {
+          "level": 3,
+          "text": "roundtrip32 unfolds five names: encode32 decodeOpcode32 decodeRd32 decodeRs32 decodeImm32. bounded_add_no_wrap and bounded_sum_fits are one bv_decide each; they are the goals that need the SAT proof. xor_involutive is (x ^^^ y) ^^^ y = x, also bv_decide. If a goal mentions encode16 and you forget to unfold, the counterexample names that application — that is the signal to unfold, not a real bug in append."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "w4-l4-sr1",
+          "fromSubskillId": "w1-equality-rewriting",
+          "prompt": "Week 1: you closed equalities by rewriting with a hypothesis. roundtrip16 is an equality too. Why is the proof not a rw?",
+          "options": [
+            "There is no equation in the context to rewrite with. The proof is a decision procedure on the bitvector operations after unfold.",
+            "rw [opcode] solves it, because opcode appears on both sides",
+            "Equality of BitVec is not a proposition, so Week 1 does not apply",
+            "You rewrite with sorryAx, which bv_decide inserts"
+          ],
+          "correctIndex": 0,
+          "explanation": "Rewriting needs a proof that two subterms are equal. Here the equality is the goal, and the reason it holds is the semantics of append and extract. bv_decide builds that reason. It does not insert sorry."
+        },
+        {
+          "id": "w4-l4-sr2",
+          "fromSubskillId": "w2-exhaustive-cases",
+          "prompt": "Week 2: cases on an inductive type with four constructors is an exhaustive split. mnemonic_roundtrip cases on Mnemonic. Why is there no arm for the nibble 15?",
+          "options": [
+            "15 is not a Mnemonic. It is an input to ofBits, which returns none. The theorem quantifies over mnemonics, not over every BitVec 4.",
+            "The nibble 15 is the halt mnemonic, so it is the first arm",
+            "cases would be incomplete without a 15 arm, so the proof does not compile",
+            "ofBits 15 = some .load, so it is covered by the load arm"
+          ],
+          "correctIndex": 0,
+          "explanation": "Exhaustiveness follows the inductive type in the goal, which is Mnemonic. The wildcard in ofBits is what makes the other direction false, and that direction is a different theorem."
+        }
+      ]
+    },
+    {
+      "id": "w4-a",
+      "number": 5,
+      "title": "Assessment: seal the boot checksum",
+      "subskillIds": ["w4-cti-strengthening", "w4-trace-authorization", "w4-bv-decide"],
+      "exercisePath": "Exercises/Week04/Assessment04.lean",
+      "solutionPath": "Solutions/Week04/Assessment04.lean",
+      "summary": "The boot firmware charges sum once per index and then seals. sum ≤ sealLimit and sealed → sum = sealLimit are both true on reachable states, and each has its own counterexample to induction. SealInv is the conjunction that kills both: the registers stay coupled, the index stays in range, and a seal only happens when the index is the limit. The sealed checksum is published as a 16-bit MMIO word, and bv_decide checks the packing plus the 8-bit add the charge uses.",
+      "socraticPrompts": [
+        {
+          "id": "w4-a-p1",
+          "type": "counterexample",
+          "prompt": "SumSafe is sum ≤ 4. sumCTI has index 0, sum 4, sealed false. What does add do to it?",
+          "codeSnippet": "def sumCTI : Seal := { index := 0, sum := sealLimit, sealed := false }\n\n| add {state} :\n    state.sealed = false → state.index < sealLimit →\n      SStep state { index := state.index + 1, sum := state.sum + 1, sealed := false }",
+          "options": [
+            "add is enabled and the successor has sum = 5, so SumSafe fails",
+            "add is refused because sum is already 4",
+            "add seals the state instead of incrementing",
+            "The successor has sum = 4, because add saturates"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "The guard mentions index, not sum. Why is 'sum is already at the budget' invisible to add?",
+          "wrongHint": "If you thought add checks sum: the precondition is sealed = false and index < sealLimit. sumCTI satisfies both.",
+          "explanation": "This is the Lesson 2 CTI on a machine that also has a seal flag. The flag is still false and the index is still in range, so the charge increments past the budget. The state is not reachable; it is still a CTI."
+        },
+        {
+          "id": "w4-a-p2",
+          "type": "counterexample",
+          "prompt": "CommitSafe is sealed → sum = 4. commitCTI has index 4, sum 0, sealed false. Which rule breaks CommitSafe?",
+          "codeSnippet": "def commitCTI : Seal := { index := sealLimit, sum := 0, sealed := false }\n\n| commit {state} :\n    state.sealed = false → state.index = sealLimit →\n      SStep state { state with sealed := true }",
+          "options": [
+            "commit: the flag becomes true and sum stays 0",
+            "add: index 4 is still below the limit",
+            "idle: a sealed state can step back to unsealed",
+            "No rule. CommitSafe holds because sum is 0."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "Before the step, CommitSafe is true only because the antecedent sealed = true is false. What kind of fact is an implication with a false antecedent?",
+          "wrongHint": "If you chose add: add requires index < sealLimit. commitCTI.index is the limit, so add is disabled. commit is the enabled rule.",
+          "explanation": "An implication is true when its antecedent is false, which is why CommitSafe holds of commitCTI and says nothing about sum. commit makes the antecedent true without changing sum, and 0 = 4 fails."
+        },
+        {
+          "id": "w4-a-p3",
+          "type": "explain-why",
+          "prompt": "SealInv has three conjuncts: sum = index, index ≤ sealLimit, and sealed → index = sealLimit. Which conjunct kills sumCTI?",
+          "codeSnippet": "def SealInv (state : Seal) : Prop :=\n  state.sum = state.index ∧\n  state.index ≤ sealLimit ∧\n  (state.sealed = true → state.index = sealLimit)",
+          "options": [
+            "sum = index. sumCTI has sum = 4 and index = 0.",
+            "sealed → index = sealLimit. sumCTI is unsealed, so this conjunct is the one it violates.",
+            "index ≤ sealLimit. sumCTI's index is 0, which is already past 4.",
+            "None of them. sumCTI satisfies SealInv and is the case the induction cannot handle."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "commitCTI satisfies sum ≤ index and index ≤ sealLimit if you weaken equality to ≤. Which conjunct of SealInv, as actually written, does commitCTI violate?",
+          "wrongHint": "If you chose the seal implication: its antecedent is sealed = true, and sumCTI.sealed is false, so that implication is true of sumCTI. Look for the conjunct that mentions sum.",
+          "explanation": "sumCTI is killed by the coupling, the same move as Lesson 2. commitCTI has sum 0 and index 4, so it is killed by the same equality. The third conjunct is what you need on the commit step, where the rule gives you index = sealLimit and you must record that a sealed state really finished the loop."
+        },
+        {
+          "id": "w4-a-p4",
+          "type": "predict",
+          "prompt": "packSeal places the checksum above sealOpcode, which is 0xA. What is unpackOpcode (packSeal checksum) for an arbitrary checksum?",
+          "codeSnippet": "def sealOpcode : BitVec 4 := 0xA\ndef packSeal (checksum : BitVec 12) : BitVec 16 :=\n  BitVec.append checksum sealOpcode\ndef unpackOpcode (word : BitVec 16) : BitVec 4 := word.extractLsb' 0 4",
+          "options": [
+            "0xA, the opcode, independent of the checksum",
+            "The low 4 bits of the checksum",
+            "0, because append clears the low nibble",
+            "The whole checksum, narrowed somehow to 4 bits by bv_decide"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If the opcode and the checksum shared a bit, changing the checksum would change unpackOpcode. Which theorem in Lesson 4 is the same independence fact?",
+          "wrongHint": "If you picked the checksum's low nibble: append's second argument is the low bits. sealOpcode is that argument, not the checksum.",
+          "explanation": "This is roundtrip16 with the opcode fixed as 0xA. extractLsb' 0 4 reads the low nibble, which append filled with sealOpcode. The checksum occupies bits [15:4]."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Two CTIs, two properties. sumCTI is the charge that ignores the budget. commitCTI is the seal that commits a checksum of 0. SealInv has to rule both out and still be preserved by add, commit, and idle."
+        },
+        {
+          "level": 2,
+          "text": "sumSafe_has_cti: the successor is { index := 1, sum := sealLimit + 1, sealed := false }, the step is SStep.add rfl (by decide), and Nat.not_succ_le_self refuses the new sum. commitSafe_has_cti: CommitSafe of commitCTI is Bool.noConfusion on sealed = true, the step is SStep.commit rfl rfl, and the successor gives 0 = sealLimit, which is Nat.noConfusion."
+        },
+        {
+          "level": 3,
+          "text": "sealInv_step cases on SStep. add: rewrite sum = index, dispatch the bound with Nat.succ_le_of_lt, and Bool.noConfusion on the new flag false = true. commit: keep sum and the bound, and use the rule's index = sealLimit for the implication. idle: the state is unchanged, so the invariant is the hypothesis. packSeal_roundtrip and the two charge theorems are unfold (for the packer) plus bv_decide. The charge hypotheses are ule facts written as = true."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "w4-a-sr1",
+          "fromSubskillId": "w3-executable-vs-spec",
+          "prompt": "Week 3: an executable function and a relational spec are different artifacts. boot 5 sealInit is a #guard. SReach is the spec. What does the guard not show?",
+          "options": [
+            "That every trace, not only this one schedule of adds and a seal, satisfies SealInv",
+            "That five steps of this particular function seal the checksum",
+            "That the executable and the relation disagree on the initial state",
+            "That BitVec addition implements boot"
+          ],
+          "correctIndex": 0,
+          "explanation": "The guard is one trace, the same way a unit test is one input. sealInv_reach is the statement about every SReach derivation, which is what a scheduler that can idle after sealing is allowed to do."
+        },
+        {
+          "id": "w4-a-sr2",
+          "fromSubskillId": "w2-structural-induction",
+          "prompt": "Week 2: structural induction follows the constructors. SReach has init and step. Where does the seal-flag reasoning actually happen?",
+          "options": [
+            "In sealInv_step, which cases on add, commit, and idle. The induction on SReach only stitches those cases to init.",
+            "In the init case, because a sealed boot is the initial state",
+            "Nowhere: flags are Bool, and Bool has no induction principle worth using",
+            "Inside bv_decide, which induction on Nat cannot call"
+          ],
+          "correctIndex": 0,
+          "explanation": "The trace induction is the Week 2 skeleton. The interesting split is the protocol step, which is a second inductive type. Keeping those two inductions separate is what makes the proof readable."
+        }
+      ]
+    }
+  ]
+}

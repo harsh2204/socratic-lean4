@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseWeekFile, type WeekFile } from '../src/content/schema.ts'
+import { COURSE_LENGTH, formatEstimatedHours, parseWeekFile, type WeekFile } from '../src/content/schema.ts'
 import { leanWebUrl, parseLeanWebHash } from '../src/lib/leanWeb.ts'
 import { applyDiagnostic, applyEffect, emptyEvidence, masteryLevel } from '../src/lib/mastery.ts'
 import { initialSession, reduceSession } from '../src/lib/practice.ts'
@@ -51,6 +51,44 @@ function exerciseIds(source: string): string[] {
   return [...source.matchAll(/^-- exercise:\s*(\S+)/gm)].map((match) => match[1] ?? '')
 }
 
+/** Drop `--` and nested `/- -/` comments so prose can name `sorry` without failing the key check. */
+function stripLeanComments(source: string): string {
+  let result = ''
+  let index = 0
+  while (index < source.length) {
+    if (source.startsWith('--', index)) {
+      const newline = source.indexOf('\n', index)
+      index = newline === -1 ? source.length : newline
+      continue
+    }
+    if (source.startsWith('/-', index)) {
+      let depth = 1
+      index += 2
+      while (index < source.length && depth > 0) {
+        if (source.startsWith('/-', index)) {
+          depth += 1
+          index += 2
+          continue
+        }
+        if (source.startsWith('-/', index)) {
+          depth -= 1
+          index += 2
+          continue
+        }
+        index += 1
+      }
+      continue
+    }
+    result += source[index]
+    index += 1
+  }
+  return result
+}
+
+function mentionsSorry(source: string): boolean {
+  return /\bsorry\b/.test(stripLeanComments(source))
+}
+
 const weeks: WeekFile[] = []
 for (const relativePath of weekFiles()) {
   const parsed = parseWeekFile(JSON.parse(read(relativePath)) as unknown, relativePath)
@@ -59,6 +97,11 @@ for (const relativePath of weekFiles()) {
     continue
   }
   weeks.push(parsed.week)
+  const hoursLabel = formatEstimatedHours(parsed.week.estimatedHours)
+  check(
+    hoursLabel.endsWith(' hrs') && !hoursLabel.includes('hours'),
+    `${relativePath} estimatedHours displays as "${hoursLabel}"`,
+  )
   for (const lesson of parsed.week.lessons) {
     let exercise = ''
     let solution = ''
@@ -72,10 +115,10 @@ for (const relativePath of weekFiles()) {
     } catch {
       failures.push(`${lesson.solutionPath} is missing`)
     }
-    if (exercise && !/\bsorry\b/.test(exercise)) {
+    if (exercise && !mentionsSorry(exercise)) {
       failures.push(`${lesson.exercisePath} has no sorry stub`)
     }
-    if (solution && /\bsorry\b/.test(solution)) {
+    if (solution && mentionsSorry(solution)) {
       failures.push(`${lesson.solutionPath} contains sorry`)
     }
     if (exercise) {
@@ -101,6 +144,12 @@ for (const relativePath of weekFiles()) {
 }
 
 check(weeks.some((week) => week.id === 'week01'), 'content/week01.json did not load')
+check(weeks.length === COURSE_LENGTH, `expected ${COURSE_LENGTH} week files, loaded ${weeks.length}`)
+check(formatEstimatedHours(5) === '5 hrs', 'a numeric estimate should display as "5 hrs"')
+check(formatEstimatedHours('4–6 hours') === '4–6 hrs', 'a range estimate should display as "4–6 hrs"')
+check(formatEstimatedHours('6–8 hrs') === '6–8 hrs', 'an estimate that already says hrs should stay "6–8 hrs"')
+check(!mentionsSorry('/- `decreasing_by sorry` hides the loop. -/\ntheorem done : True := trivial\n'), 'a comment may name sorry')
+check(mentionsSorry('theorem done : True := sorry\n'), 'a sorry tactic is still rejected')
 
 const probe = 'theorem t : 1 = 1 := rfl\n-- a = b & c'
 const probeUrl = leanWebUrl(probe)

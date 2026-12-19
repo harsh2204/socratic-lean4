@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { COURSE_LENGTH, roadmapWeek, type RoadmapWeek, type WeekFile } from '../content/schema'
+import { COURSE_LENGTH, formatEstimatedHours, roadmapWeek, type RoadmapWeek, type WeekFile } from '../content/schema'
 import type { DiscoveredCourse } from '../../courseData'
 import { hrefFor } from '../lib/route'
 import { masteryPercent } from '../lib/mastery'
@@ -18,7 +18,7 @@ function openCard(week: WeekFile, progress: Progress) {
   )
   return (
     <a className="week-card is-open" href={hrefFor({ name: 'week', weekNumber: week.weekNumber })} data-testid={`week-card-${week.id}`}>
-      <p className="eyebrow">Week {week.weekNumber} · Open · about {week.estimatedHours} hours</p>
+      <p className="eyebrow">Week {week.weekNumber} · Open · about {formatEstimatedHours(week.estimatedHours)}</p>
       <h2>{week.title}</h2>
       <p className="subtitle">{week.subtitle}</p>
       <p>{week.storyArc}</p>
@@ -32,7 +32,7 @@ function openCard(week: WeekFile, progress: Progress) {
 function upcomingCard(week: RoadmapWeek) {
   return (
     <article className="week-card is-upcoming" data-testid={`week-placeholder-${week.id}`}>
-      <p className="eyebrow">Week {week.weekNumber} · Upcoming · about {week.estimatedHours} hours</p>
+      <p className="eyebrow">Week {week.weekNumber} · Upcoming · about {formatEstimatedHours(week.estimatedHours)}</p>
       <h2>{week.title}</h2>
       <p className="subtitle">{week.subtitle}</p>
       <p>{week.storyArc}</p>

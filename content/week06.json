@@ -1,0 +1,750 @@
+{
+  "weekNumber": 6,
+  "id": "week06",
+  "title": "Verified Compiler Pass, Metaprogramming & Capstone",
+  "subtitle": "Operational semantics, compiler & optimizer soundness, custom tactics, and the MiniVM finale",
+  "storyArc": "Weeks 1–5 built MiniVM from proof basics, inductive data, state-machine invariants, an expression evaluator, and a stack bytecode interpreter. Week 6 is where those pieces have to agree. You give the source language big-step and small-step meanings and prove determinism. You compile expressions to push, load, add, mul, and sub, and prove exec (compile e) env stack = some (eval e env :: stack), including the concatenation lemma the induction needs. You write a peephole pass, refute two optimizations that look local but change results, and prove the sound pass preserves execution. A small tactic discharges the repetitive step goals, and a short bridge says what exact?, apply?, ring, linarith, and Loogle add once you leave Init. The capstone adds let-bindings and conditional expressions, compiles them, constant-folds, and proves the pipeline end to end.",
+  "estimatedHours": "6–8 hours",
+  "subskills": [
+    {
+      "id": "w6-big-step-determinism",
+      "name": "Big-step determinism",
+      "description": "Define a relational big-step semantics for MiniVM expressions and statements and prove that two derivations produce the same result."
+    },
+    {
+      "id": "w6-small-step",
+      "name": "Small-step semantics",
+      "description": "Give a call-by-value small-step relation, prove it preserves eval, and prove one expression has at most one successor."
+    },
+    {
+      "id": "w6-exec-append",
+      "name": "Concatenation of execution",
+      "description": "Prove exec of p1 ++ p2 is exec of p1 followed by exec of p2, including when the first program fails."
+    },
+    {
+      "id": "w6-compiler-correctness",
+      "name": "Compiler correctness",
+      "description": "Compile expressions to stack bytecode and prove exec (compile e) env stack = some (eval e env :: stack)."
+    },
+    {
+      "id": "w6-peephole-soundness",
+      "name": "Sound peephole optimization",
+      "description": "Write a bottom-up peephole pass and prove it preserves exec, including constant folding and identity elimination after a guaranteed push."
+    },
+    {
+      "id": "w6-counterexample",
+      "name": "Unsound optimization",
+      "description": "Separate a stack-underflow bug from an algebraic bug by exhibiting concrete executions that disagree."
+    },
+    {
+      "id": "w6-metaprogramming",
+      "name": "Syntax, macros, and tactics",
+      "description": "Add vm[...] notation with macro_rules and a bounded elaborator tactic that discharges concrete MiniVM step goals."
+    },
+    {
+      "id": "w6-mathlib-bridge",
+      "name": "Bridge to Mathlib",
+      "description": "Know what exact?, apply?, ring, linarith, and Loogle are for once a goal is no longer about your own inductive types."
+    },
+    {
+      "id": "w6-end-to-end",
+      "name": "End-to-end pipeline",
+      "description": "Extend MiniVM with let and ifnz, compile and optimize, and prove the optimized program still evaluates to eval e."
+    }
+  ],
+  "diagnostic": [
+    {
+      "id": "w6-diag-1",
+      "subskillId": "w6-big-step-determinism",
+      "difficulty": "easy",
+      "prompt": "EvalRel is a relation, not a function. What does determinism add that the relation's type does not already say?",
+      "codeSnippet": "theorem evalRel_deterministic {e env n m}\n    (h1 : EvalRel e env n) (h2 : EvalRel e env m) : n = m",
+      "options": [
+        "Two derivations of the same expression in the same environment end at the same integer.",
+        "Every expression has at least one derivation.",
+        "The relation agrees with the functional evaluator.",
+        "Small-step reduction cannot get stuck."
+      ],
+      "correctIndex": 0,
+      "explanation": "Determinism is uniqueness of the result. Existence is completeness. Agreement with eval is a separate theorem, and it is the conjunction of determinism with completeness."
+    },
+    {
+      "id": "w6-diag-2",
+      "subskillId": "w6-exec-append",
+      "difficulty": "medium",
+      "prompt": "program1 gets stuck on the first instruction. What is exec env (program1 ++ program2) stack?",
+      "codeSnippet": "exec env (program1 ++ program2) stack =\n  (exec env program1 stack).bind (exec env program2)",
+      "options": [
+        "exec env program2 stack, because the failure is discarded.",
+        "none. bind of none does not run program2.",
+        "some stack, because concatenation with a failing program is a no-op.",
+        "It depends on whether program2 is empty."
+      ],
+      "correctIndex": 1,
+      "explanation": "Option.bind sends none to none. A stuck prefix must make the whole program stuck, or the concatenation lemma would invent a successful run that the machine never takes."
+    },
+    {
+      "id": "w6-diag-3",
+      "subskillId": "w6-compiler-correctness",
+      "difficulty": "medium",
+      "prompt": "Which statement is the compiler theorem for a binary operator?",
+      "codeSnippet": "compile (.add left right) =\n  compile left ++ (compile right ++ [.add])",
+      "options": [
+        "The compiled program replaces the incoming stack by a singleton list holding the sum.",
+        "After the compiled program, the stack is the sum consed onto the incoming stack, and the environment is unchanged.",
+        "add reads the environment and ignores the stack.",
+        "compile is correct only when the incoming stack is empty."
+      ],
+      "correctIndex": 1,
+      "explanation": "The theorem quantifies over every incoming stack. Compilation pushes one result and leaves what was already there. The right operand is pushed above the left, and add computes left + right."
+    },
+    {
+      "id": "w6-diag-4",
+      "subskillId": "w6-counterexample",
+      "difficulty": "hard",
+      "prompt": "Someone proposes: replace push n; push m; sub by push (m - n), because subtraction 'just takes the two literals'. What happens on push 5; push 3; sub, starting from an empty stack?",
+      "codeSnippet": "exec [] [.push 5, .push 3, .sub] [] = some [2]\nexec [] [.push (3 - 5)] [] = some [-2]",
+      "options": [
+        "Both sides yield 2, so the fold is sound.",
+        "The original yields 2 and the fold yields -2. The fold swapped the operands.",
+        "Both sides underflow, so the fold is vacuously sound.",
+        "The original yields -2 because the top of the stack is the left operand."
+      ],
+      "correctIndex": 1,
+      "explanation": "The stack after the two pushes is 3 :: 5 :: []. sub computes first - second, that is 5 - 3. The proposed fold computed 3 - 5. Subtraction is not commutative, and the top of the stack is the right operand."
+    },
+    {
+      "id": "w6-diag-5",
+      "subskillId": "w6-metaprogramming",
+      "difficulty": "medium",
+      "prompt": "crush_vm closes exec [10] (compile (add (lit 2) (var 0))) [] = some [12]. Why does the same tactic not close compile_correct?",
+      "codeSnippet": "theorem compile_correct (e env stack) :\n  exec env (compile e) stack = some (eval e env :: stack)",
+      "options": [
+        "The quantified goal needs induction on e and the concatenation lemma. simp only unfolds a concrete program.",
+        "compile_correct is false, which is why the tactic fails.",
+        "Tactics cannot unfold recursive definitions.",
+        "The goal mentions lists, and crush_vm only works on integers."
+      ],
+      "correctIndex": 0,
+      "explanation": "A concrete program reduces. A goal with a variable expression does not. The proof is induction plus exec_append, which a simplifier does not invent."
+    },
+    {
+      "id": "w6-diag-6",
+      "subskillId": "w6-end-to-end",
+      "difficulty": "hard",
+      "prompt": "let_ compiles to save, the body, and unsave. After exec (compile (let_ value body)) env stack succeeds, what is the environment component of the result?",
+      "codeSnippet": "compile (.let_ value body) =\n  compile value ++ ([.save] ++ (compile body ++ [.unsave]))",
+      "options": [
+        "The original env. save pushes a binding and unsave pops it before the instruction list ends.",
+        "eval value :: env, because save is the last effect that matters.",
+        "The empty environment, because let_ is a closed scope.",
+        "Whatever the body returned on the stack. The environment is not part of the result."
+      ],
+      "correctIndex": 0,
+      "explanation": "The body runs in eval value :: env, but unsave restores env. The theorem records that restoration: the result pair is (eval (let_ ...) :: stack, env)."
+    }
+  ],
+  "lessons": [
+    {
+      "id": "w6-l1",
+      "number": 1,
+      "title": "Operational Semantics",
+      "subskillIds": [
+        "w6-big-step-determinism",
+        "w6-small-step"
+      ],
+      "exercisePath": "Exercises/Week06/Lesson01_OperationalSemantics.lean",
+      "solutionPath": "Solutions/Week06/Lesson01_OperationalSemantics.lean",
+      "summary": "Big-step and small-step semantics for MiniVM expressions and straight-line statements, plus determinism and agreement with eval.",
+      "socraticPrompts": [
+        {
+          "id": "w6-l1-p1",
+          "type": "predict",
+          "prompt": "readEnv of an index past the end of the environment is 0. Predict eval of a variable that is missing.",
+          "codeSnippet": "def readEnv : List Int → Nat → Int\n  | [], _ => 0\n  | head :: _, 0 => head\n  | _ :: tail, index + 1 => readEnv tail index\n\n#eval eval (.var 5) []",
+          "options": [
+            "0, the same default the relation uses.",
+            "The evaluation gets stuck.",
+            "The last element of the environment.",
+            "It is undefined, so the theorem cannot mention it."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If missing variables got stuck, the compiler theorem would be an Option on both sides. What did we give up by choosing 0?",
+          "wrongHint": "Stuckness would show up as none. This evaluator is total.",
+          "explanation": "readEnv [] _ = 0, and EvalRel's variable rule uses that same integer. The compiler later loads the same default, so the two sides stay in lockstep."
+        },
+        {
+          "id": "w6-l1-p2",
+          "type": "explain-why",
+          "prompt": "evalRel_sound is one line once you have determinism and completeness. Why?",
+          "codeSnippet": "theorem evalRel_sound {e env n}\n    (h : EvalRel e env n) : n = eval e env := by\n  exact evalRel_deterministic h (evalRel_complete e env)",
+          "options": [
+            "Completeness hands you a derivation of eval e env, and determinism says any other derivation equals it.",
+            "sound is the same theorem as deterministic, renamed.",
+            "A relation is a function, so soundness is rfl.",
+            "You need classical excluded middle to pick which derivation is the real one."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If completeness were false for one expression, which direction of the agreement would break?",
+          "wrongHint": "The one-line proof applies both theorems. It is not a second induction.",
+          "explanation": "evalRel_complete builds a derivation of the functional result. Determinism says the derivation you were given ends at that same integer. That is soundness."
+        },
+        {
+          "id": "w6-l1-p3",
+          "type": "spot-the-flaw",
+          "prompt": "A classmate adds a rule that lets the right operand of add step even when the left operand is not yet a literal. What breaks?",
+          "codeSnippet": "inductive Step (env : List Int) : Expr → Expr → Prop where\n  | addLeft : Step env left left' →\n      Step env (.add left right) (.add left' right)\n  | addRight : Step env right right' →\n      Step env (.add left right) (.add left right')",
+          "options": [
+            "Determinism. The same add could step on the left or on the right.",
+            "Nothing. Small-step relations are allowed to branch.",
+            "Only preservation of eval. Determinism still holds.",
+            "Literals would no longer be stuck."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "Call-by-value is a restriction. What do you gain by refusing to step the right operand early?",
+          "wrongHint": "Look at a sum whose both sides are variables. How many rules apply?",
+          "explanation": "The real addRight requires the left child to be a literal, and literals do not step, so addLeft and addRight cannot both match. Drop that guard and one expression has two successors."
+        },
+        {
+          "id": "w6-l1-p4",
+          "type": "counterexample",
+          "prompt": "Someone claims every Step preserves eval except subtraction, because subtraction is not commutative. Where is the claim wrong?",
+          "codeSnippet": "theorem step_preserves {env e e'}\n    (h : Step env e e') : eval e' env = eval e env",
+          "options": [
+            "subLit rewrites sub (lit n) (lit m) to lit (n - m), which is exactly what eval does. Order is already fixed by the rule.",
+            "The claim is right: preservation fails for sub and holds for add and mul.",
+            "Preservation fails for variables, because readEnv can return 0.",
+            "Small-step never preserves eval. Only big-step does."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If the small-step rule had folded sub (lit n) (lit m) to lit (m - n), what concrete expression would you evaluate both ways?",
+          "wrongHint": "Compute eval of sub (lit 5) (lit 3) and of the literal the rule produces.",
+          "explanation": "The rule produces n - m, and eval of the source is n - m. Non-commutativity is why the rule must not swap. With the rule as written, the induction goes through for sub exactly as for add."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Decide whether you are proving uniqueness, existence, or agreement. They are three theorems, and the third is the first two combined."
+        },
+        {
+          "level": 2,
+          "text": "For EvalRel, induct on the first derivation and case-split the second. The arithmetic rules rewrite by the two induction hypotheses."
+        },
+        {
+          "level": 3,
+          "text": "For Step, the contradictory pairs are a contraction rule against a congruence, or addLeft against addRight. cases on a step of a literal has no constructor."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "w6-l1-r1",
+          "fromSubskillId": "w1-equality",
+          "prompt": "Week 1: you have h : n = m and a goal that mentions n. What is the move?",
+          "options": [
+            "Rewrite with h. Equality is a rewriting rule, not a side comment.",
+            "Case-split on h. Equal integers have two constructors.",
+            "Ignore h. The goal is already true by rfl.",
+            "Apply h as if it were an implication."
+          ],
+          "correctIndex": 0,
+          "explanation": "Propositional equality is used by rw. In the determinism proof, the induction hypotheses are equalities, and rw is how they land in the goal."
+        },
+        {
+          "id": "w6-l1-r2",
+          "fromSubskillId": "w2-list-induction",
+          "prompt": "Week 2: readEnv recurses on the tail of a list and on a smaller index. What justifies that recursion?",
+          "options": [
+            "The recursive call is on a structural suffix of the list.",
+            "The recursion is well-founded only because we assumed classical choice.",
+            "Lists have no induction principle, so readEnv must be postulated.",
+            "The index grows, so this recursion is illegal."
+          ],
+          "correctIndex": 0,
+          "explanation": "Structural recursion on lists is the Week 2 habit. readEnv, assignStore, and later exec are the same shape: the tail is smaller."
+        }
+      ]
+    },
+    {
+      "id": "w6-l2",
+      "number": 2,
+      "title": "Verified Stack Compiler",
+      "subskillIds": [
+        "w6-exec-append",
+        "w6-compiler-correctness"
+      ],
+      "exercisePath": "Exercises/Week06/Lesson02_VerifiedStackCompiler.lean",
+      "solutionPath": "Solutions/Week06/Lesson02_VerifiedStackCompiler.lean",
+      "summary": "Compile expressions to stack bytecode and prove the compiler theorem, with the concatenation lemma as the inductive step.",
+      "socraticPrompts": [
+        {
+          "id": "w6-l2-p1",
+          "type": "predict",
+          "prompt": "Predict the stack after compile (.add (.lit 2) (.var 0)) runs in environment [10], starting from the empty stack.",
+          "codeSnippet": "compile (.add left right) = compile left ++ (compile right ++ [.add])\nexec [10] (compile (.add (.lit 2) (.var 0))) [] = ?",
+          "options": [
+            "some [12]",
+            "some [2, 10]",
+            "some [10, 2]",
+            "none, because add needs the left operand on top."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If the compiler had emitted the right operand first, what sum would the same stack discipline compute?",
+          "wrongHint": "Push 2, then load index 0, then add. The top of the stack is the right operand.",
+          "explanation": "The stack becomes 2 :: [], then 10 :: 2 :: [], then (2 + 10) :: []. One result, consed onto the incoming stack, which was empty."
+        },
+        {
+          "id": "w6-l2-p2",
+          "type": "explain-why",
+          "prompt": "Why is exec_append stated with bind rather than with a successful stack only?",
+          "codeSnippet": "exec env (program1 ++ program2) stack =\n  (exec env program1 stack).bind (exec env program2)",
+          "options": [
+            "Because program1 may return none, and the concatenation must return none too.",
+            "Because bind is faster than match.",
+            "Because the environment changes between program1 and program2.",
+            "Because lists are monads."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "In this lesson the environment never changes. What, then, is the Option doing in the lemma?",
+          "wrongHint": "Try program1 = [add] and stack = []. What should the concatenation do?",
+          "explanation": "add on an empty stack is none. bind of none is none, so program2 does not resurrect a stuck machine. The lemma is false if you only write the some branch."
+        },
+        {
+          "id": "w6-l2-p3",
+          "type": "spot-the-flaw",
+          "prompt": "A proof of compile_correct for add rewrites by exec_append once, then tries to apply the right-hand induction hypothesis at the original stack. What is wrong?",
+          "codeSnippet": "rw [exec_append, leftHypothesis]\n-- goal mentions exec (compile right ++ [add])\n-- at which stack?",
+          "options": [
+            "The right-hand code runs on eval left :: stack, not on the original stack.",
+            "The induction hypothesis is false for addition.",
+            "exec_append does not apply to compiled code.",
+            "You must induct on the bytecode instead."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "The induction hypothesis is quantified over every stack. Why is that quantification load-bearing here?",
+          "wrongHint": "After the left code succeeds, one integer has been pushed. The right code sees that stack.",
+          "explanation": "leftHypothesis at the original stack produces some (eval left :: stack). bind_some (or the equivalent change) feeds that stack to the right-hand program. The right hypothesis is applied there, not at the stack from the start of the addition."
+        },
+        {
+          "id": "w6-l2-p4",
+          "type": "counterexample",
+          "prompt": "Someone drops the incoming stack from the theorem and only proves exec env (compile e) [] = some [eval e env]. Which program shows the stronger statement is not optional?",
+          "codeSnippet": "exec [] (compile (.mul (.lit 6) (.lit 7))) [1] = some [42, 1]",
+          "options": [
+            "A caller may have pushed operands already. The compiler must not discard them.",
+            "The stronger statement is false, as this guard shows.",
+            "Multiplication ignores the stack, so the extra 1 is a bug in exec.",
+            "The theorem only has to hold for closed programs, and a nonempty stack means the program is open."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If compile wrapped the result in a fresh stack, what would a surrounding let or a surrounding expression see?",
+          "wrongHint": "Look at the tail of some [42, 1]. What was on the stack before the multiply?",
+          "explanation": "The 1 was there before the compiled multiply. The result is 42 consed on front. Later instructions, and the capstone's let, rely on that frame discipline."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Prove concatenation before compiler correctness. The compiler proof is induction on the expression, and each binary case is two uses of the lemma."
+        },
+        {
+          "level": 2,
+          "text": "In the concatenation proof, rewrite cons of append to a cons, unfold one exec, and case-split on step. The none branch is rfl. The some branch is the induction hypothesis at the new stack."
+        },
+        {
+          "level": 3,
+          "text": "After exec_append and the left induction hypothesis, the goal is still a bind or a match on a pair of (stack, result). Reduce it so the right-hand code is applied at eval left :: stack, then rfl closes the operator."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "w6-l2-r1",
+          "fromSubskillId": "w5-stack-machine",
+          "prompt": "Week 5: a stack machine step for add pops two integers. Which one was pushed last?",
+          "options": [
+            "The right operand. It sits on top, and the left operand is underneath.",
+            "The left operand. It sits on top.",
+            "Neither. add reads the environment.",
+            "Whichever is larger."
+          ],
+          "correctIndex": 0,
+          "explanation": "Last in, first out. compile right runs after compile left, so the right value is on top. add names that top value second and the buried value first."
+        },
+        {
+          "id": "w6-l2-r2",
+          "fromSubskillId": "w4-option-bind",
+          "prompt": "Week 4: you sequenced failing computations with Option.bind. What is none.bind f?",
+          "options": [
+            "none",
+            "f applied to a default value",
+            "some of the original stack",
+            "It does not type-check."
+          ],
+          "correctIndex": 0,
+          "explanation": "That is the failing branch of exec_append. A stuck prefix stays stuck. You already used this sequencing for partial evaluators in Week 4."
+        }
+      ]
+    },
+    {
+      "id": "w6-l3",
+      "number": 3,
+      "title": "Verified Optimizer Pass",
+      "subskillIds": [
+        "w6-peephole-soundness",
+        "w6-counterexample"
+      ],
+      "exercisePath": "Exercises/Week06/Lesson03_VerifiedOptimizerPass.lean",
+      "solutionPath": "Solutions/Week06/Lesson03_VerifiedOptimizerPass.lean",
+      "summary": "A bottom-up peephole optimizer, two unsound rewrites refuted by execution, and a proof that the sound pass preserves exec.",
+      "socraticPrompts": [
+        {
+          "id": "w6-l3-p1",
+          "type": "predict",
+          "prompt": "Predict exec [] [.push 0, .add] [] and exec [] [.push 0, .add] [5].",
+          "codeSnippet": "exec [] [.push 0, .add] [] = ?\nexec [] [.push 0, .add] [5] = ?",
+          "options": [
+            "none, and some [5]. Adding zero is an identity only when a value is already there.",
+            "some [0], and some [5].",
+            "none, and none. add always needs two pushed literals.",
+            "some [], and some [5]."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If your optimizer deletes push 0; add everywhere, which of these two starts does it get wrong?",
+          "wrongHint": "add on a one-element stack does not have a second operand.",
+          "explanation": "push 0 on the empty stack yields [0], and add then underflows. On [5] the same bytes compute 5 + 0. The rewrite is conditional on stack shape."
+        },
+        {
+          "id": "w6-l3-p2",
+          "type": "counterexample",
+          "prompt": "Give the two results that kill the swapped subtraction fold.",
+          "codeSnippet": "exec [] [.push 5, .push 3, .sub] [] = ?\nexec [] [.push (3 - 5)] [] = ?",
+          "options": [
+            "some [2] and some [-2]",
+            "some [2] and some [2]",
+            "some [-2] and some [2]",
+            "none and some [-2]"
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "Would the same fold be sound for add? What property of add are you using?",
+          "wrongHint": "The top of the stack is 3. The buried value is 5. sub subtracts top from buried.",
+          "explanation": "The machine computes 5 - 3. The fold computed 3 - 5. One concrete pair of stacks is a counterexample. You do not need a second induction."
+        },
+        {
+          "id": "w6-l3-p3",
+          "type": "explain-why",
+          "prompt": "Why is load i; push 0; add allowed to become load i, when naked push 0; add is not?",
+          "codeSnippet": "exec env (.load i :: .push 0 :: .add :: rest) stack =\n  exec env (.load i :: rest) stack",
+          "options": [
+            "load pushes exactly one integer, including the default 0, so the add cannot underflow, and x + 0 = x.",
+            "load reads the stack, so the stack was already nonempty.",
+            "0 is a literal, and literals are identities for every operator.",
+            "The lemma is false when the index is out of range."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "What would the lemma become for load i; push 0; mul? Is multiply-by-zero an identity?",
+          "wrongHint": "Out of range still pushes a value. Which value, and what is that value plus zero?",
+          "explanation": "readEnv always returns an integer, so after load the stack is one deeper no matter what env contains. Adding zero gives that integer back. Multiply by zero would replace it with 0 and is a different rewrite."
+        },
+        {
+          "id": "w6-l3-p4",
+          "type": "spot-the-flaw",
+          "prompt": "optimize is defined as rewriteHead instruction (optimize rest), from the tail upward. A friend defines it from the head downward and recurses on a list that is not a suffix. What fails first?",
+          "codeSnippet": "def optimize : List Instr → List Instr\n  | [] => []\n  | instr :: rest => rewriteHead instr (optimize rest)",
+          "options": [
+            "The downward version is no longer structural recursion, so Lean will not accept it as a simple recursor, and the induction principle stops matching the code.",
+            "Nothing. Direction of a peephole pass cannot affect soundness or termination.",
+            "The tail-up version cannot constant-fold push 2; push 3; add.",
+            "rewriteHead is only valid on empty tails."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "push 2; push 3; add does fold in the tail-up pass. What does the tail look like when rewriteHead finally sees push 2?",
+          "wrongHint": "optimize [add] is [add], then rewriteHead (push 3) [add] is still push 3; add, then the next head sees that window.",
+          "explanation": "The tail-up recursion calls optimize on the structural tail, so induction on the list is the correctness proof. A rewrite that rebuilds a non-suffix has to justify termination separately, and the induction hypothesis is harder to apply."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Separate local rewrites from the pass. First show one window preserves exec. Then show the pass is just rewriteHead on an optimized tail."
+        },
+        {
+          "level": 2,
+          "text": "Constant-folding two pushes and an operator is rfl: both sides push the same integer. The identity lemmas need Int.add_zero, Int.sub_zero, or Int.mul_one."
+        },
+        {
+          "level": 3,
+          "text": "optimize_correct inducts on the program. Rewrite the cons case to rewriteHead, apply rewriteHead_correct, then case-split on step and use the induction hypothesis at the resulting stack."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "w6-l3-r1",
+          "fromSubskillId": "w3-invariants",
+          "prompt": "Week 3: an invariant is a property every reachable state satisfies. What is the invariant that makes push 0; add an identity?",
+          "options": [
+            "The stack has at least one integer when that window runs.",
+            "The environment is nonempty.",
+            "The program contains no load.",
+            "The integer on top is already 0."
+          ],
+          "correctIndex": 0,
+          "explanation": "Naked push 0; add does not preserve that invariant on the empty stack. After push or load, the invariant holds, and the rewrite is sound."
+        },
+        {
+          "id": "w6-l3-r2",
+          "fromSubskillId": "w5-program-equivalence",
+          "prompt": "Week 5: two bytecode programs are equivalent when they send every start state to the same result. What is a counterexample to equivalence?",
+          "options": [
+            "One environment and one stack on which the two execs differ.",
+            "A program that is longer than the other.",
+            "Two programs that both return none.",
+            "A difference in the source text, whether or not exec agrees."
+          ],
+          "correctIndex": 0,
+          "explanation": "swapped_sub_counterexample is exactly that: empty environment, empty stack, some [2] versus some [-2]. Length and syntax do not matter once exec agrees."
+        }
+      ]
+    },
+    {
+      "id": "w6-l4",
+      "number": 4,
+      "title": "Metaprogramming, Tactics, and the Mathlib Bridge",
+      "subskillIds": [
+        "w6-metaprogramming",
+        "w6-mathlib-bridge"
+      ],
+      "exercisePath": "Exercises/Week06/Lesson04_MetaprogrammingTactics.lean",
+      "solutionPath": "Solutions/Week06/Lesson04_MetaprogrammingTactics.lean",
+      "summary": "Custom bytecode syntax, a step tactic, a bounded elaborator that closes concrete VM goals, and a map from Init to Mathlib's search tools.",
+      "socraticPrompts": [
+        {
+          "id": "w6-l4-p1",
+          "type": "predict",
+          "prompt": "vm[push 2, push 3, add] is syntax. What list does macro_rules produce?",
+          "codeSnippet": "syntax \"vm[\" vmInstr,* \"]\" : term",
+          "options": [
+            "[Instr.push 2, Instr.push 3, Instr.add]",
+            "A proof that 2 + 3 = 5.",
+            "An Expr, not an Instr list.",
+            "It does not elaborate, because push is already a name in the environment."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If the macro produced bytecode that ran the add during elaboration, what would #guard be testing?",
+          "wrongHint": "The macro is a translation of syntax into terms. It does not run exec.",
+          "explanation": "Each vmInstr alternative conses one Instr. The #guard compares the list to the hand-written constructors. Execution is a separate step."
+        },
+        {
+          "id": "w6-l4-p2",
+          "type": "spot-the-flaw",
+          "prompt": "A first draft of crush_vm is repeat (try vm_step). Why is that draft unusable?",
+          "codeSnippet": "elab \"crush_vm\" : tactic => do\n  Lean.Elab.Tactic.evalTactic (← `(tactic| repeat (try vm_step)))",
+          "options": [
+            "try succeeds even when vm_step does not change the goal, so repeat never stops.",
+            "repeat is not a tactic.",
+            "vm_step is a macro, and macros cannot be repeated.",
+            "The draft is fine. Bounded loops are only a style choice."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "simp fails when it makes no progress. Why does wrapping it in try change the termination story?",
+          "wrongHint": "Watch the goal list. A loop needs a reason to return.",
+          "explanation": "try turns failure into success. repeat stops only on failure. The elaborator in the solution loops at most eight times and returns when the goal list is empty or a round makes no further progress worth taking."
+        },
+        {
+          "id": "w6-l4-p3",
+          "type": "explain-why",
+          "prompt": "vm_step closes exec [10] vm[load 0, push 1, sub] [] = some [9]. Why is that a one-step fact rather than a compiler proof?",
+          "codeSnippet": "theorem load_sub_concrete :\n    exec [10] vm[load 0, push 1, sub] [] = some [9] := by\n  vm_step",
+          "options": [
+            "The program, environment, and stack are concrete, so unfolding exec and step reaches rfl.",
+            "vm_step performs induction on expressions.",
+            "The goal is closed by ring, which is why Mathlib is required.",
+            "sub is defined to be 9 on every stack."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "Change the environment to a variable. Which part of the unfolding stops being rfl?",
+          "wrongHint": "readEnv [10] 0 is 10. 10 - 1 is 9. Nothing is left to induct on.",
+          "explanation": "There is no schematic program. simp unfolds the three instructions and the arithmetic reduces. compile_correct is the same arithmetic under a forall, and that forall is the part the tactic does not do."
+        },
+        {
+          "id": "w6-l4-p4",
+          "type": "explain-why",
+          "prompt": "You want a lemma of shape ?a + 0 = ?a in a theory you did not write. Which tool is that question for?",
+          "codeSnippet": "MiniVM proved Int.add_zero by hand because the lemma was about a type Init already knew.\nThe next goal is a library lemma you have not memorized.",
+          "options": [
+            "Loogle, or exact? once the goal is exactly that type.",
+            "linarith, because every equality is linear arithmetic.",
+            "crush_vm, because every Lean goal is a VM goal.",
+            "macro_rules, because notation search finds lemmas."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "ring proves n + n = 2 * n. Would you point ring at exec (compile e) = ... ?",
+          "wrongHint": "Match the tool to the shape of the goal. A VM equality is not a ring equality.",
+          "explanation": "exact? and Loogle search by type. ring and linarith search by algebraic shape. crush_vm only knows the definitions you put in its simp set. MiniVM never needed the library search because every fact was about your own inductives."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Get the notation elaborating before you touch the tactic. #guard on vm[push 2, push 3, add] tells you whether macro_rules built the right list."
+        },
+        {
+          "level": 2,
+          "text": "vm_step is simp of exec, step, readEnv, compile, and eval, followed by try rfl. It should fail, not succeed, when the goal does not move."
+        },
+        {
+          "level": 3,
+          "text": "crush_vm checks getGoals, runs vm_step, and stops after a fixed number of rounds. Use it on the concrete theorems. Leave the quantified compiler theorem to Lesson 2's induction."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "w6-l4-r1",
+          "fromSubskillId": "w1-induction",
+          "prompt": "Week 1: a tactic script closed one concrete equality. The statement you actually wanted began with ∀ n. What was still missing?",
+          "options": [
+            "An induction, or some other argument that covers every n. Computation on one numeral is not that argument.",
+            "Nothing. A single numeral is enough, because equality is decidable.",
+            "A second concrete example. Two numerals prove a forall.",
+            "classical choice, to pick the numeral that matters."
+          ],
+          "correctIndex": 0,
+          "explanation": "crush_vm is the concrete script. compile_correct is the forall. Week 1's induction is what turns a step you can compute into a statement about every expression."
+        },
+        {
+          "id": "w6-l4-r2",
+          "fromSubskillId": "w4-eval",
+          "prompt": "Week 4: eval of add is addition of the evals. crush_vm unfolds eval. What does it not know?",
+          "options": [
+            "It does not know the concatenation lemma, so it cannot walk an arbitrary compiled expression.",
+            "It does not know how to add concrete integers.",
+            "It refuses to unfold eval, because eval is recursive.",
+            "It only unfolds mul."
+          ],
+          "correctIndex": 0,
+          "explanation": "On a concrete add of two literals, unfolding is enough. On compile of a variable expression, you still need Week 4's recursive reading of eval plus Lesson 2's exec_append."
+        }
+      ]
+    },
+    {
+      "id": "w6-capstone",
+      "number": 5,
+      "title": "MiniVM Capstone",
+      "subskillIds": [
+        "w6-end-to-end",
+        "w6-compiler-correctness",
+        "w6-peephole-soundness"
+      ],
+      "exercisePath": "Exercises/Week06/Capstone06_MiniVM.lean",
+      "solutionPath": "Solutions/Week06/Capstone06_MiniVM.lean",
+      "summary": "let and ifnz, a source-level constant folder, and one end-to-end proof that optimized bytecode still implements eval.",
+      "socraticPrompts": [
+        {
+          "id": "w6-cap-p1",
+          "type": "predict",
+          "prompt": "Predict eval of let_ (lit 1) (let_ (lit 2) (add (var 0) (var 1))) in the empty environment.",
+          "codeSnippet": "eval (.let_ value body) env = eval body (eval value env :: env)",
+          "options": [
+            "3. var 0 is the inner 2 and var 1 is the outer 1.",
+            "2. var 0 and var 1 both read the inner binding.",
+            "1. The outer binding shadows the inner one.",
+            "0. The empty environment makes every variable 0, even under let_."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "If save pushed at the tail of the environment instead of the head, which index would the inner binding have?",
+          "wrongHint": "Each let_ conses onto the front. The newest binding is index 0.",
+          "explanation": "The inner let sees 2 :: (1 :: []). Index 0 is 2, index 1 is 1, and the sum is 3. unsave restores the environment after the body, so the caller does not see those bindings."
+        },
+        {
+          "id": "w6-cap-p2",
+          "type": "explain-why",
+          "prompt": "ifnz compiles by evaluating both branches and then sel. Why is that still equal to eval, which only evaluates the chosen branch?",
+          "codeSnippet": "eval (.ifnz c t e) env =\n  if eval c env ≠ 0 then eval t env else eval e env\n\ncompile (.ifnz c t e) =\n  compile c ++ (compile t ++ (compile e ++ [.sel]))",
+          "options": [
+            "eval is pure and total, so the discarded branch's result does not change the value that sel keeps.",
+            "It is not equal. The compiler is intentionally loose.",
+            "sel short-circuits, so the extra bytecode never runs.",
+            "Both branches are literals, so the question only arises for lit."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "Name one language feature that would make this encoding false without changing sel.",
+          "wrongHint": "The theorem equates results, not the set of instructions that ran.",
+          "explanation": "A branch that looped or printed would be observed by the bytecode and ignored by short-circuiting eval. MiniVM has neither effect, so the integers agree. The capstone comment is the assumption you must not forget."
+        },
+        {
+          "id": "w6-cap-p3",
+          "type": "spot-the-flaw",
+          "prompt": "pipeline_correct rewrites by compile_correct and then optimize_eval. A draft rewrites optimize_eval in the other direction and gets stuck. What did the draft confuse?",
+          "codeSnippet": "exec (compile (optimize e)) env stack\n  = some (eval (optimize e) env :: stack, env)   -- compile_correct\n  = some (eval e env :: stack, env)             -- optimize_eval",
+          "options": [
+            "compile_correct produces eval of the optimized expression. You need optimize_eval left-to-right, from eval (optimize e) to eval e.",
+            "The draft is right to reverse it. compile_correct talks about the original expression.",
+            "optimize_eval is false for let_, so neither direction works.",
+            "The environment in the pair blocks every rewrite."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "optimize does not have to preserve the expression tree. Which function does it have to preserve?",
+          "wrongHint": "Read the type of compile_correct at the expression optimize e.",
+          "explanation": "The compiler theorem, instantiated at optimize e, mentions eval (optimize e). optimize_eval says that integer is eval e. Rewriting the other way asks the compiler for a program you did not build."
+        },
+        {
+          "id": "w6-cap-p4",
+          "type": "counterexample",
+          "prompt": "Folding let_ (lit 0) body to body is proposed because binding zero 'does nothing'. Evaluate both sides in environment [7].",
+          "codeSnippet": "eval (.let_ (.lit 0) (.var 0)) [7]\neval (.var 0) [7]",
+          "options": [
+            "0 and 7. Deleting the binding makes var 0 read the outer 7.",
+            "0 and 0. Binding zero is an identity for every body.",
+            "7 and 7. let_ of zero copies the outer environment into the body.",
+            "none and 7. A zero binding gets stuck."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "In the empty environment both sides are 0. Does that environment make the fold sound?",
+          "wrongHint": "var 0 under the let_ reads the consed 0. var 0 without the let_ reads index 0 of [7].",
+          "explanation": "let_ (lit 0) (var 0) in [7] is readEnv (0 :: [7]) 0 = 0. The folded body var 0 in [7] is 7. Deleting a binding shifts every index. The bound value being 0 does not make that shift an identity."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Keep the straight-line concatenation lemma, but thread the environment. exec now returns a stack and an environment, and bind sequences both."
+        },
+        {
+          "level": 2,
+          "text": "let_ is three concatenations: the value, save, the body, unsave. After the value runs, change the goal so save sees eval value :: stack. unsave is the step that puts the original environment back."
+        },
+        {
+          "level": 3,
+          "text": "The pipeline theorem should be two rewrites long: compile_correct at the optimized expression, then optimize_eval. If it is longer, you are re-proving the compiler."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "w6-cap-r1",
+          "fromSubskillId": "w2-append",
+          "prompt": "Week 2: a ++ (b ++ c) is not the same parenthesization as (a ++ b) ++ c, but they are equal. Which fact lets exec_append walk either association?",
+          "options": [
+            "List.append_assoc, or writing the compiler so the parentheses match the lemma you prove.",
+            "Append is definitionally associative, so the question cannot come up.",
+            "exec does not respect append, so association is irrelevant.",
+            "You case-split on the length of a."
+          ],
+          "correctIndex": 0,
+          "explanation": "The capstone compiler is associated to the right, as compile value ++ ([save] ++ ...), so one exec_append peels one compiled piece. The Week 2 associativity lemma is what you would use if a proof produced the other association."
+        },
+        {
+          "id": "w6-cap-r2",
+          "fromSubskillId": "w3-transitions",
+          "prompt": "Week 3: a transition relation steps one configuration to the next. save is such a step. What does it change, and what does it leave?",
+          "options": [
+            "It moves one integer from the stack onto the front of the environment. The rest of the stack stays.",
+            "It replaces the environment and clears the stack.",
+            "It changes only the program counter.",
+            "It pushes a 0, because bindings default to 0."
+          ],
+          "correctIndex": 0,
+          "explanation": "That is the same discipline as a Week 3 state machine: name the configuration (environment, stack, remaining code) and say which components a single instruction touches. unsave is the matching inverse step."
+        }
+      ]
+    }
+  ]
+}

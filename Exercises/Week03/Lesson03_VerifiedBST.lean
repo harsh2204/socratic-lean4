@@ -1,4 +1,7 @@
 /-
+Quick read — Read AllLT k t as “every key in t is below k”. A subtree can satisfy
+its parent’s rule and still break a grandparent’s rule.
+
 EXERCISE. Prove every `sorry`. Leave the definitions and the `#guard` tests alone.
 This file imports only the Lean prelude and `Std`, so it also runs unchanged at
 https://live.lean-lang.org .

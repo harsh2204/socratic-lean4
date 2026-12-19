@@ -1,8 +1,9 @@
+import { PlainEnglish } from './StudyTools'
 import { useEffect, useState } from 'react'
 import type { Lesson, SocraticPrompt, SpacedReview, WeekFile } from '../content/schema'
 import { LeanCode } from '../lib/highlight'
 import { applyEffect, type Effect } from '../lib/mastery'
-import { initialSession, isPracticeComplete, reduceSession, type QuestionShape, type Session } from '../lib/practice'
+import { choiceOrder, initialSession, isPracticeComplete, reduceSession, resumeReview, type QuestionShape, type Session } from '../lib/practice'
 import { evidenceFor, lessonKey, type Progress } from '../lib/progress'
 import { hrefFor } from '../lib/route'
 
@@ -35,15 +36,11 @@ function promptTypeLabel(type: SocraticPrompt['type']): string {
 }
 
 function flowOf(lesson: Lesson): FlowItem[] {
-  const subskillId = lesson.subskillIds[0]
-  if (!subskillId) {
-    return []
-  }
   const teaching: FlowItem[] = lesson.socraticPrompts.map((prompt, index) => ({
     kind: 'teach',
     prompt,
-    edge: index === lesson.socraticPrompts.length - 1,
-    subskillId,
+    edge: !lesson.socraticPrompts.slice(index + 1).some((later) => later.subskillId === prompt.subskillId),
+    subskillId: prompt.subskillId,
   }))
   const reviews: FlowItem[] = lesson.spacedReview.map((review) => ({ kind: 'review', review }))
   return [...teaching, ...reviews]
@@ -63,10 +60,16 @@ function targetOf(item: FlowItem): string {
 export function LessonPage({ week, lesson, progress, onProgress }: LessonPageProps) {
   const flow = flowOf(lesson)
   const key = lessonKey(week.id, lesson.id)
-  const session = progress.lessons[key] ?? initialSession()
+  const saved = progress.lessons[key] ?? initialSession()
+  const current = flow[saved.index]
+  const session = current?.kind === 'review' ? resumeReview(saved, current.review.id) : saved
   const [selected, setSelected] = useState<number | null>(null)
   useEffect(() => {
     setSelected(null)
+    if (session.index > 0) {
+      document.getElementById('question-prompt')?.focus({ preventScroll: true })
+    }
+    window.scrollTo(0, 0)
   }, [session.index, key])
 
   const save = (nextSession: Session, effect: Effect | null, item: FlowItem | undefined) => {
@@ -78,7 +81,10 @@ export function LessonPage({ week, lesson, progress, onProgress }: LessonPagePro
     onProgress({
       ...progress,
       evidence,
-      lessons: { ...progress.lessons, [key]: nextSession },
+      lessons: {
+        ...progress.lessons,
+        [key]: item?.kind === 'review' ? { ...nextSession, reviewId: item.review.id } : nextSession,
+      },
     })
   }
 
@@ -98,6 +104,7 @@ export function LessonPage({ week, lesson, progress, onProgress }: LessonPagePro
           Week {week.weekNumber} · Lesson {lesson.number}
         </p>
         <h1>{lesson.title}</h1>
+        <PlainEnglish lesson={lesson} />
         <p className="lede">The questions are done. The proof is still yours to write.</p>
         <p>
           <a className="button" href={hrefFor({ name: 'exercise', weekNumber: week.weekNumber, lessonId: lesson.id })}>
@@ -122,13 +129,10 @@ export function LessonPage({ week, lesson, progress, onProgress }: LessonPagePro
     return null
   }
   const shape = shapeOf(item)
-  const prompt = item.kind === 'teach' ? item.prompt.prompt : item.review.prompt
-  const codeSnippet = item.kind === 'teach' ? item.prompt.codeSnippet : item.review.codeSnippet
-  const options = item.kind === 'teach' ? item.prompt.options : item.review.options
-  const explanation = item.kind === 'teach' ? item.prompt.explanation : item.review.explanation
-  const correctIndex = item.kind === 'teach' ? item.prompt.correctIndex : item.review.correctIndex
   const label = item.kind === 'teach' ? promptTypeLabel(item.prompt.type) : 'Spaced review'
-  const visibleHints = lesson.hints.slice(0, session.hintsOpened)
+  const question = item.kind === 'teach' ? item.prompt : item.review
+  const { prompt, codeSnippet, options, explanation, correctIndex } = question
+  const hinted = session.hintsOpened > 0
   const correctText = options[correctIndex] ?? ''
 
   const submit = () => {
@@ -146,15 +150,16 @@ export function LessonPage({ week, lesson, progress, onProgress }: LessonPagePro
       </p>
       <h1>{lesson.title}</h1>
       {session.index === 0 && session.phase === 'ask' ? <p className="lede">{lesson.summary}</p> : null}
+      <PlainEnglish lesson={lesson} />
       <section className="question" aria-labelledby="question-prompt">
-        <h2 id="question-prompt" data-testid="question-prompt">
+        <h2 tabIndex={-1} id="question-prompt" data-testid="question-prompt">
           {prompt}
         </h2>
         {codeSnippet ? <LeanCode source={codeSnippet} /> : null}
         {session.phase === 'ask' || session.phase === 'feedback' ? (
           <>
             <div className="choices">
-              {options.map((option, optionIndex) => (
+              {choiceOrder(question.id, options).map((optionIndex) => (
                 <button
                   key={optionIndex}
                   type="button"
@@ -163,7 +168,7 @@ export function LessonPage({ week, lesson, progress, onProgress }: LessonPagePro
                   data-testid={`choice-${optionIndex}`}
                   onClick={() => setSelected(optionIndex)}
                 >
-                  {option}
+                  {options[optionIndex]}
                 </button>
               ))}
             </div>
@@ -171,14 +176,12 @@ export function LessonPage({ week, lesson, progress, onProgress }: LessonPagePro
               <button type="button" className="button" data-testid="submit-answer" disabled={selected === null} onClick={submit}>
                 Check
               </button>
-              <button
-                type="button"
-                data-testid="hint-button"
-                disabled={session.hintsOpened >= lesson.hints.length}
-                onClick={() => save(reduceSession(session, { type: 'hint' }, shape).session, null, item)}
-              >
-                Hint {Math.min(session.hintsOpened + 1, lesson.hints.length)}
-              </button>
+              {item.kind === 'teach' && !hinted && session.phase === 'ask' && (
+                <button type="button" data-testid="hint-button"
+                  onClick={() => save(reduceSession(session, { type: 'hint' }, shape).session, null, item)}>
+                  Hint
+                </button>
+              )}
               {session.attempts > 0 ? (
                 <button
                   type="button"
@@ -194,17 +197,20 @@ export function LessonPage({ week, lesson, progress, onProgress }: LessonPagePro
             </div>
           </>
         ) : null}
+        {session.phase === 'ask' && hinted && item.kind === 'teach' && (
+          <p className="feedback" role="status">{item.prompt.wrongHint}</p>
+        )}
         {session.phase === 'feedback' ? (
           <div className="feedback is-wrong" data-testid="feedback" role="status">
             <p>That choice does not hold.</p>
-            {item.kind === 'teach' ? <p>{item.prompt.wrongHint}</p> : <p>Look again at the claim the question actually made.</p>}
+            {item.kind === 'teach' ? <p>{item.prompt.wrongHint}</p> : <p>Try a small example or look up the unfamiliar term in the decoder. Which choices can you rule out?</p>}
           </div>
         ) : null}
         {session.phase === 'devil' && item.kind === 'teach' ? (
           <div className="feedback devil" data-testid="feedback" role="status">
-            <p>Your answer matches the key. Here is an objection.</p>
+            <p><strong>Your answer</strong> · {correctText}</p>
+            <p>Defend your answer out loud before continuing.</p>
             <p>{item.prompt.devilsAdvocate}</p>
-            {session.devilAttempts > 0 ? <p>The objection is still open. Which part of your answer does it actually touch?</p> : null}
             <div className="choices">
               <button
                 type="button"
@@ -215,7 +221,7 @@ export function LessonPage({ week, lesson, progress, onProgress }: LessonPagePro
                   save(step.session, step.effect, item)
                 }}
               >
-                The objection fails. The original answer stands.
+                I can explain why.
               </button>
               <button
                 type="button"
@@ -226,16 +232,16 @@ export function LessonPage({ week, lesson, progress, onProgress }: LessonPagePro
                   save(step.session, step.effect, item)
                 }}
               >
-                The objection succeeds. The original answer should change.
+                I need the explanation.
               </button>
             </div>
           </div>
         ) : null}
         {session.phase === 'resolved' ? (
-          <div className={session.revealed ? 'feedback is-wrong' : 'feedback is-right'} data-testid="feedback" role="status">
-            <p>{session.revealed ? 'Answer shown.' : 'Recorded.'}</p>
+          <div className={session.revealed || session.devilCorrect === false ? 'feedback is-wrong' : 'feedback is-right'} data-testid="feedback" role="status">
+            <p>{session.revealed || session.devilCorrect === false ? 'Let’s walk through it.' : 'Recorded.'}</p>
             <p>{explanation}</p>
-            <p>The choice that holds: {correctText}</p>
+            <p><strong>Correct choice</strong> · {correctText}</p>
             <button
               type="button"
               className="button"
@@ -246,16 +252,11 @@ export function LessonPage({ week, lesson, progress, onProgress }: LessonPagePro
             </button>
           </div>
         ) : null}
-        {visibleHints.length > 0 ? (
-          <ol className="hint-list">
-            {visibleHints.map((hint) => (
-              <li key={hint.level}>
-                <strong>Hint {hint.level}.</strong> {hint.text}
-              </li>
-            ))}
-          </ol>
-        ) : null}
       </section>
+      <p className="actions">
+        <a href={hrefFor({ name: 'week', weekNumber: week.weekNumber })}>Back to the week</a>
+        <a href={hrefFor({ name: 'exercise', weekNumber: week.weekNumber, lessonId: lesson.id })}>Open the exercise</a>
+      </p>
     </article>
   )
 }

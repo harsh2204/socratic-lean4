@@ -1,4 +1,7 @@
 /-!
+Quick read — ∀ means “for every input” and ∃ means “there is a witness”. A single
+failing input defeats a ∀. Nat subtraction clips at zero.
+
 @exercise lesson04
 @title Specs and Counterexamples
 @week 1
@@ -6,7 +9,7 @@
 
 Week 1 · Lesson 4 — A spec can be wrong
 
-`#guard` executes one input. A theorem quantifies over all of them.
+A concrete `#guard` checks one input. A theorem with `∀` can cover them all.
 When a proposed spec is false, do not prove it: inhabit its negation.
 One input where the two sides differ is a counterexample, and
 `cases` on the resulting impossible equality (`1 = 0`) closes the proof.

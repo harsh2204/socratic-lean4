@@ -74,7 +74,7 @@ export function WeekPage(props: WeekPageProps) {
         Week {week.weekNumber} · about {formatEstimatedHours(week.estimatedHours)}
       </p>
       <h1>{week.title}</h1>
-      <p className="lede">{week.subtitle}</p>
+      <p className="lede">{week.plainEnglish}</p>
       <p>{week.storyArc}</p>
       <p>
         <a className="button" href={hrefFor({ name: 'diagnostic', weekNumber: week.weekNumber })}>
@@ -91,7 +91,8 @@ export function WeekPage(props: WeekPageProps) {
                 <span className="lesson-number">{lesson.number}</span>
                 <span>
                   <strong>{lesson.title}</strong>
-                  <small>{lessonPhase(progress, week, lesson.id, questionCount)}</small>
+                  <small>{lessonPhase(progress, week, lesson.id, questionCount)}
+                    {progress.completedExercises.includes(lesson.exercisePath) && ' · Exercise complete'}</small>
                 </span>
               </a>
             </li>

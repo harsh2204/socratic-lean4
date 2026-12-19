@@ -1,6 +1,10 @@
 import Std.Tactic.BVDecide
 
 /-!
+Quick read — BitVec n has exactly n bits. Addition wraps when a carry falls off
+the top. bv_decide checks fixed-width claims across all inputs satisfying the
+assumptions.
+
 # Week 4, Lesson 4 — Bitvectors and `bv_decide`
 
 The assembler packs a MiniVM instruction into a machine word. This file proves

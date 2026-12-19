@@ -6,6 +6,10 @@ set_option experimental.vcgen true
 open Std.WP
 
 /-!
+Quick read — A weakest precondition (wp) asks what has to hold before a command to
+guarantee its result. vcgen generates proof goals. Think about an empty prefix
+first.
+
 # Week 5, Lesson 3 — Loop invariants with `vcgen`
 
 A `for` loop is correct when one predicate is true before the loop, true after

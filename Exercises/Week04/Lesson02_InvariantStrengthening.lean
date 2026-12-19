@@ -1,4 +1,7 @@
 /-!
+Quick read — A counterexample to induction breaks the step argument. It might
+never occur in a real run. Which fact about the two registers is missing?
+
 # Week 4, Lesson 2 — Invariant strengthening
 
 The boot firmware counts to `bootFuel` by stepping `pc` and `acc` together.

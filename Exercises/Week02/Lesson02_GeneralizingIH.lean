@@ -1,6 +1,10 @@
 import Init
 
 /-!
+Quick read — Keep a changing accumulator free like a loop variable. generalizing
+acc lets the IH accept the updated value. revert moves a variable back into the
+goal.
+
 # Week 2 · Lesson 02 — Generalizing the induction hypothesis
 
 A tail-recursive stack reverse keeps the already-reversed prefix in an accumulator.

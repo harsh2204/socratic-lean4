@@ -1,4 +1,7 @@
 /-!
+Quick read — Use = to state a claim and == to compute a Bool. rw [← h] uses
+equality h backwards. In calc, each line explains one change.
+
 @exercise lesson03
 @title Equational Reasoning
 @week 1
@@ -12,8 +15,8 @@ can check each step. On `Bool`, `cases` splits the finite
 possibilities and `rfl` closes the ones that compute.
 
 `Nat.add` recurses on the right argument, so `n + 0` reduces to `n`
-by the lemma `Nat.add_zero`, not by staring at the numeral. `0 + n`
-is the definitional one; you will not need it here.
+by computation. `Nat.add_zero` names that fact. With an unknown `n`,
+`0 + n` needs an argument such as `Nat.zero_add` or induction.
 
 Hints: `Exercises/Week01/Hints.md`.
 -/
@@ -44,7 +47,7 @@ def append {α : Type} : List α → List α → List α
 
 /-
 Break it. `Nat.add_zero` matches an occurrence of `_ + 0`.
-Uncomment the proof of a goal with no such occurrence and read
+Copy the proof outside this block, remove `--` and read
 the "rewrite tactic failed" message. Which side of `=` did `rw` look at?
 
 -- theorem rewrite_misses (n : Nat) : n = n := by

@@ -6,6 +6,9 @@ set_option experimental.vcgen true
 open Std.WP
 
 /-!
+Quick read — Fuel limits how much work remains. In a loop proof, visited is the
+input already processed. Track its effect on the original stack.
+
 # Week 5 assessment — fuel, state, and a verified loader
 
 Three obligations from the same MiniVM shift:

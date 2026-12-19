@@ -1,4 +1,7 @@
 /-!
+Quick read — Preserving meaning includes preserving failure. Here Int permits
+negative values, so reversing subtraction can change the sign.
+
 # Week 6 · Lesson 3 — A Verified Optimizer Pass (exercise)
 
 Replace each `sorry`. The definitions are complete, and the `#guard`

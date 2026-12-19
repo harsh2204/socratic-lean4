@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { COURSE_LENGTH, formatEstimatedHours, parseWeekFile, type WeekFile } from '../src/content/schema.ts'
 import { leanWebUrl, parseLeanWebHash } from '../src/lib/leanWeb.ts'
 import { applyDiagnostic, applyEffect, emptyEvidence, masteryLevel } from '../src/lib/mastery.ts'
-import { initialSession, reduceSession } from '../src/lib/practice.ts'
+import { choiceOrder, initialSession, reduceSession, resumeReview } from '../src/lib/practice.ts'
 import { parseProgress } from '../src/lib/progress.ts'
 import { hrefFor, parseRoute } from '../src/lib/route.ts'
 
@@ -89,20 +89,58 @@ function mentionsSorry(source: string): boolean {
   return /\bsorry\b/.test(stripLeanComments(source))
 }
 
+// Compare the course's named theorem headers. Lean in CI checks elaboration and proofs.
+function theoremHeaders(source: string): string[] {
+  return [...stripLeanComments(source).matchAll(/^theorem\s+([\s\S]*?)(?=\s*:=|\n\s*\|)/gm)]
+    .map((match) => match[1].replace(/\s+/g, ' '))
+    .sort()
+}
+
 const weeks: WeekFile[] = []
+const skills = new Set<string>()
+const taught = new Set<string>()
+const reviewed = new Set<string>()
+const exercisePaths = new Set<string>()
+const solutionPaths = new Set<string>()
+let decoderCount = 0
 for (const relativePath of weekFiles()) {
   const parsed = parseWeekFile(JSON.parse(read(relativePath)) as unknown, relativePath)
   if (!parsed.ok) {
     failures.push(parsed.message)
     continue
   }
-  weeks.push(parsed.week)
+  const week = parsed.week
+  check(relativePath === join('content', `${week.id}.json`), `${relativePath} should be named ${week.id}.json`)
+  weeks.push(week)
+  for (const skill of week.subskills) {
+    check(!skills.has(skill.id), `${relativePath} reuses skill ${skill.id}`)
+    skills.add(skill.id)
+  }
+  const questions = [...week.diagnostic, ...week.lessons.flatMap((l) => [...l.socraticPrompts, ...l.spacedReview])]
+  for (const question of questions) {
+    const order = choiceOrder(question.id, question.options)
+    check(new Set(order).size === question.options.length && order.includes(question.correctIndex),
+      `${question.id} has an invalid display order`)
+  }
   const hoursLabel = formatEstimatedHours(parsed.week.estimatedHours)
   check(
     hoursLabel.endsWith(' hrs') && !hoursLabel.includes('hours'),
     `${relativePath} estimatedHours displays as "${hoursLabel}"`,
   )
-  for (const lesson of parsed.week.lessons) {
+  for (const [index, lesson] of week.lessons.entries()) {
+    const where = `${relativePath} lesson ${lesson.id}`
+    check(lesson.number === index + 1, `${where} is out of sequence`)
+    const route = { name: 'lesson', weekNumber: week.weekNumber, lessonId: lesson.id } as const
+    check(parseRoute(hrefFor(route)).name === 'lesson', `${where} has an invalid route`)
+    decoderCount += lesson.explainer.decoder.length
+    for (const prompt of lesson.socraticPrompts) taught.add(prompt.subskillId)
+    for (const review of lesson.spacedReview) {
+      check(taught.has(review.fromSubskillId), `${where} review ${review.id} names an unknown or untaught skill ${review.fromSubskillId}`)
+      reviewed.add(review.fromSubskillId)
+    }
+    check(!exercisePaths.has(lesson.exercisePath), `${where} reuses ${lesson.exercisePath}`)
+    exercisePaths.add(lesson.exercisePath)
+    solutionPaths.add(lesson.solutionPath)
     let exercise = ''
     let solution = ''
     try {
@@ -115,11 +153,18 @@ for (const relativePath of weekFiles()) {
     } catch {
       failures.push(`${lesson.solutionPath} is missing`)
     }
-    if (exercise && !mentionsSorry(exercise)) {
+    check(solution.trim().length > 0, `${lesson.solutionPath} is empty`)
+    if (!mentionsSorry(exercise)) {
       failures.push(`${lesson.exercisePath} has no sorry stub`)
     }
-    if (solution && mentionsSorry(solution)) {
+    if (solution && (mentionsSorry(solution) || /\b(?:admit|sorryAx)\b/.test(stripLeanComments(solution)))) {
       failures.push(`${lesson.solutionPath} contains sorry`)
+    }
+    if (exercise && solution) {
+      check(JSON.stringify(theoremHeaders(exercise)) === JSON.stringify(theoremHeaders(solution)),
+        `${where} has differing exercise and solution theorem statements`)
+      check(!/^\s*import\s+(?:Exercises|Solutions)\b/m.test(stripLeanComments(exercise)),
+        `${lesson.exercisePath} imports a course file and cannot run alone`)
     }
     if (exercise) {
       const url = leanWebUrl(exercise)
@@ -141,6 +186,36 @@ for (const relativePath of weekFiles()) {
       }
     }
   }
+}
+
+for (const id of skills) {
+  check(taught.has(id), `No practice prompt scores ${id}`)
+  check(reviewed.has(id), `No review scores ${id}`)
+}
+for (const [folder, paths] of [['Exercises', exercisePaths], ['Solutions', solutionPaths]] as const) {
+  for (const file of readdirSync(join(root, folder), { recursive: true })) {
+    const path = `${folder}/${file.replaceAll('\\', '/')}`
+    if (path.endsWith('.lean')) check(paths.has(path), `${path} is absent from the course`)
+  }
+}
+
+// Exercise the same runtime parser used by the site, including failures deep in a card.
+const sample = weeks[0]
+if (sample) {
+  function reject(change: (week: WeekFile) => void, field: string) {
+    const invalid = structuredClone(sample)
+    change(invalid)
+    const result = parseWeekFile(invalid, 'probe')
+    check(!result.ok && result.message.includes(field), `Expected a validation error for ${field}`)
+  }
+  reject(w => { w.plainEnglish = ' ' }, 'plainEnglish')
+  for (const field of ['intuition', 'analogy', 'trap'] as const) {
+    reject(w => { w.lessons[0].explainer[field] = '' }, field)
+  }
+  reject(w => { w.lessons[0].explainer.decoder = [] }, 'decoder')
+  reject(w => { w.lessons[0].explainer.decoder[0].term = '' }, 'term')
+  reject(w => { w.lessons[0].explainer.decoder[0].meaning = ' ' }, 'meaning')
+  reject(w => { w.lessons[0].socraticPrompts[0].subskillId = 'missing' }, 'subskillId')
 }
 
 check(weeks.some((week) => week.id === 'week01'), 'content/week01.json did not load')
@@ -181,10 +256,20 @@ step = reduceSession(session, { type: 'submit', correct: true }, { role: 'edge',
 step = reduceSession(step.session, { type: 'submitDevil', correct: true }, { role: 'edge', hasDevil: true })
 check(step.effect?.kind === 'clean' && step.effect.defended === true && step.effect.edge === true, 'a defended edge is a clean solve')
 
-check(parseRoute('#/week/2') .name === 'week', 'week route')
+const previousFinish = { ...initialSession(), phase: 'resolved' as const, index: 6 }
+const extraId = 'w6-l3-recall-64'
+check(resumeReview(previousFinish, extraId).phase === 'ask', 'new reviews must not reveal their answer to returning learners')
+check(resumeReview({ ...previousFinish, reviewId: extraId }, extraId).phase === 'resolved', 'answered reviews should stay resolved')
+const needsHelp = reduceSession({ ...initialSession(), phase: 'devil', mainClean: true },
+  { type: 'submitDevil', correct: false }, { role: 'teach', hasDevil: true })
+check(needsHelp.session.phase === 'resolved' && needsHelp.effect?.kind === 'hinted' && !needsHelp.effect.defended,
+  'asking for help on a defense should show the explanation without clean credit')
+check(parseRoute('#/week/2').name === 'week', 'week route')
 check(parseRoute('#/week/2/lesson/lesson01').name === 'lesson', 'lesson route')
 check(hrefFor({ name: 'exercise', weekNumber: 1, lessonId: 'lesson01' }) === '#/week/1/exercise/lesson01', 'exercise href')
 check(parseProgress({ version: 1, evidence: {}, completedExercises: [], diagnostics: {}, lessons: {} }) !== null, 'progress parse')
+check(parseProgress({ version: 1, evidence: {}, completedExercises: [], diagnostics: {},
+  lessons: { bad: { ...initialSession(), index: -1 } } }) === null, 'reject negative session indices')
 check(parseProgress({ version: 2 }) === null, 'a future progress version is rejected')
 
 if (failures.length > 0) {
@@ -194,4 +279,4 @@ if (failures.length > 0) {
   process.exit(1)
 }
 
-console.log(`content check: ${weeks.length} week file(s), Lean Web links round-trip, mastery rules hold`)
+console.log(`content check: ${weeks.length} week file(s), ${exercisePaths.size} explainers, ${decoderCount} decoder entries, ${skills.size} skills, Lean Web links round-trip, mastery rules hold`)

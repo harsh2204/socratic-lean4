@@ -1,6 +1,7 @@
 export type Phase = 'ask' | 'feedback' | 'devil' | 'resolved'
 
 export type Session = {
+  reviewId?: string
   index: number
   phase: Phase
   attempts: number
@@ -46,6 +47,16 @@ export function initialSession(): Session {
     revealed: false,
     devilCorrect: null,
   }
+}
+
+/** Older completed sessions kept the last answer's resolved phase at the next index.
+ * When reviews are appended, ask the new question instead of immediately revealing it. */
+export function resumeReview(saved: Session, reviewId: string): Session {
+  const changed = saved.reviewId ? saved.reviewId !== reviewId : reviewId.includes('-recall-')
+  if (saved.phase === 'devil' || (saved.phase === 'resolved' && changed)) {
+    return { ...initialSession(), index: saved.index }
+  }
+  return saved
 }
 
 function reviewMark(
@@ -118,9 +129,6 @@ export function reduceSession(session: Session, action: Action, question: Questi
         return { session, effect: null }
       }
       const devilAttempts = session.devilAttempts + 1
-      if (!action.correct && devilAttempts < 2) {
-        return { session: { ...session, devilAttempts, devilCorrect: false }, effect: null }
-      }
       const defended = action.correct && devilAttempts === 1
       const kind = session.mainClean && defended ? 'clean' : 'hinted'
       const resolved: Session = {
@@ -153,4 +161,11 @@ export function reduceSession(session: Session, action: Action, question: Questi
 
 export function isPracticeComplete(session: Session, questionCount: number): boolean {
   return session.index >= questionCount
+}
+
+/** Rotate display positions deterministically. Stored answers still use the original indices. */
+export function choiceOrder(id: string, options: string[]): number[] {
+  let offset = 0
+  for (const char of id) offset = (offset * 31 + char.charCodeAt(0)) >>> 0
+  return options.map((_, index) => (offset + index) % options.length)
 }

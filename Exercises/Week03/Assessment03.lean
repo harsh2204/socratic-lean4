@@ -1,4 +1,8 @@
 /-
+Quick read — A proof of Below is built like a list. The cons case records a bound
+for this word and evidence for the tail. >>= passes a successful result to the
+next operation.
+
 EXERCISE. Prove every `sorry`. Leave the definitions and the `#guard` tests alone.
 This file imports only the Lean prelude and `Std`, so it also runs unchanged at
 https://live.lean-lang.org .

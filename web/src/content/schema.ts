@@ -29,6 +29,7 @@ export type DiagnosticQuestion = ChoiceQuestion & {
 }
 
 export type SocraticPrompt = ChoiceQuestion & {
+  subskillId: string
   type: PromptType
   devilsAdvocate: string
   wrongHint: string
@@ -43,7 +44,17 @@ export type SpacedReview = ChoiceQuestion & {
   fromSubskillId: string
 }
 
+export type DecoderEntry = { term: string; meaning: string }
+
+export type Explainer = {
+  intuition: string
+  analogy: string
+  trap: string
+  decoder: DecoderEntry[]
+}
+
 export type Lesson = {
+  explainer: Explainer
   id: string
   number: number
   title: string
@@ -60,6 +71,7 @@ export type Lesson = {
 export type EstimatedHours = number | string
 
 export type WeekFile = {
+  plainEnglish: string
   weekNumber: number
   id: string
   title: string
@@ -192,8 +204,8 @@ function takeOptionalString(
     return { value: undefined }
   }
   const value = record[key]
-  if (typeof value !== 'string') {
-    return { error: `${where}.${key} must be a string when present` }
+  if (typeof value !== 'string' || value.trim() === '') {
+    return { error: `${where}.${key} must be a non-empty string when present` }
   }
   return { value }
 }
@@ -240,6 +252,9 @@ function takeChoice(record: Record<string, unknown>, where: string): { error: st
   if ('error' in codeSnippet) return codeSnippet
   const options = takeStringArray(record, 'options', where)
   if ('error' in options) return options
+  if (options.value.length < 2 || new Set(options.value.map((s) => s.trim())).size !== options.value.length) {
+    return { error: `${where}.options must have at least two distinct choices and no duplicates` }
+  }
   const correctIndex = takeNumber(record, 'correctIndex', where)
   if ('error' in correctIndex) return correctIndex
   if (correctIndex.value < 0 || correctIndex.value >= options.value.length) {
@@ -292,12 +307,14 @@ function parsePrompt(value: unknown, where: string): { error: string } | { value
   if (!isPromptType(value.type)) {
     return { error: `${where}.type must be predict, spot-the-flaw, counterexample, or explain-why` }
   }
+  const subskillId = takeString(value, 'subskillId', where)
+  if ('error' in subskillId) return subskillId
   const type = value.type
   const devilsAdvocate = takeString(value, 'devilsAdvocate', where)
   if ('error' in devilsAdvocate) return devilsAdvocate
   const wrongHint = takeString(value, 'wrongHint', where)
   if ('error' in wrongHint) return wrongHint
-  return { value: { ...choice.value, type, devilsAdvocate: devilsAdvocate.value, wrongHint: wrongHint.value } }
+  return { value: { ...choice.value, subskillId: subskillId.value, type, devilsAdvocate: devilsAdvocate.value, wrongHint: wrongHint.value } }
 }
 
 function parseHint(value: unknown, where: string): { error: string } | { value: Hint } {
@@ -318,6 +335,33 @@ function parseReview(value: unknown, where: string): { error: string } | { value
   const fromSubskillId = takeString(value, 'fromSubskillId', where)
   if ('error' in fromSubskillId) return fromSubskillId
   return { value: { ...choice.value, fromSubskillId: fromSubskillId.value } }
+}
+
+function parseExplainer(value: unknown, where: string): { error: string } | { value: Explainer } {
+  if (!isRecord(value)) return { error: `${where} must be an object` }
+  const intuition = takeString(value, 'intuition', where)
+  if ('error' in intuition) return intuition
+  const analogy = takeString(value, 'analogy', where)
+  if ('error' in analogy) return analogy
+  const trap = takeString(value, 'trap', where)
+  if ('error' in trap) return trap
+  if (!Array.isArray(value.decoder) || value.decoder.length === 0) {
+    return { error: `${where}.decoder must be a non-empty array` }
+  }
+  const decoder: DecoderEntry[] = []
+  for (const [index, entry] of value.decoder.entries()) {
+    const path = `${where}.decoder[${index}]`
+    if (!isRecord(entry)) return { error: `${path} must be an object` }
+    const term = takeString(entry, 'term', path)
+    if ('error' in term) return term
+    const meaning = takeString(entry, 'meaning', path)
+    if ('error' in meaning) return meaning
+    if (decoder.some((item) => item.term === term.value.trim())) {
+      return { error: `${path}.term repeats "${term.value}"` }
+    }
+    decoder.push({ term: term.value.trim(), meaning: meaning.value })
+  }
+  return { value: { intuition: intuition.value, analogy: analogy.value, trap: trap.value, decoder } }
 }
 
 function parseLesson(value: unknown, where: string, weekNumber: number, subskillIds: ReadonlySet<string>): { error: string } | { value: Lesson } {
@@ -346,6 +390,12 @@ function parseLesson(value: unknown, where: string, weekNumber: number, subskill
   if (!solutionPath.value.startsWith(`Solutions/${weekFolder}/`) || !solutionPath.value.endsWith('.lean')) {
     return { error: `${where}.solutionPath must be Solutions/${weekFolder}/*.lean` }
   }
+  if (solutionPath.value !== exercisePath.value.replace(/^Exercises\//, 'Solutions/') ||
+      !/^[A-Za-z0-9_]+\.lean$/.test(exercisePath.value.split('/').slice(2).join('/'))) {
+    return { error: `${where} must name matching exercise and solution files` }
+  }
+  const explainer = parseExplainer(value.explainer, `${where}.explainer`)
+  if ('error' in explainer) return explainer
   const summary = takeString(value, 'summary', where)
   if ('error' in summary) return summary
   if (!Array.isArray(value.socraticPrompts) || value.socraticPrompts.length === 0) {
@@ -355,6 +405,9 @@ function parseLesson(value: unknown, where: string, weekNumber: number, subskill
   for (let index = 0; index < value.socraticPrompts.length; index += 1) {
     const parsed = parsePrompt(value.socraticPrompts[index], `${where}.socraticPrompts[${index}]`)
     if ('error' in parsed) return parsed
+    if (!subskills.value.includes(parsed.value.subskillId)) {
+      return { error: `${where}.socraticPrompts[${index}].subskillId must belong to the lesson` }
+    }
     socraticPrompts.push(parsed.value)
   }
   if (!Array.isArray(value.hints) || value.hints.length !== 3) {
@@ -388,6 +441,7 @@ function parseLesson(value: unknown, where: string, weekNumber: number, subskill
       exercisePath: exercisePath.value,
       solutionPath: solutionPath.value,
       summary: summary.value,
+      explainer: explainer.value,
       socraticPrompts,
       hints: hints.sort((left, right) => left.level - right.level),
       spacedReview,
@@ -415,6 +469,8 @@ export function parseWeekFile(value: unknown, sourceName: string): ParseResult {
   if ('error' in title) return { ok: false, message: title.error }
   const subtitle = takeString(value, 'subtitle', sourceName)
   if ('error' in subtitle) return { ok: false, message: subtitle.error }
+  const plainEnglish = takeString(value, 'plainEnglish', sourceName)
+  if ('error' in plainEnglish) return { ok: false, message: plainEnglish.error }
   const storyArc = takeString(value, 'storyArc', sourceName)
   if ('error' in storyArc) return { ok: false, message: storyArc.error }
   const estimatedHours = takeEstimatedHours(value, sourceName)
@@ -482,6 +538,7 @@ export function parseWeekFile(value: unknown, sourceName: string): ParseResult {
       title: title.value,
       subtitle: subtitle.value,
       storyArc: storyArc.value,
+      plainEnglish: plainEnglish.value,
       estimatedHours: estimatedHours.value,
       subskills,
       diagnostic,

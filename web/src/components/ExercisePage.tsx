@@ -1,3 +1,4 @@
+import { ExerciseHints, PlainEnglish } from './StudyTools'
 import { useState } from 'react'
 import type { Lesson, WeekFile } from '../content/schema'
 import { LeanCode } from '../lib/highlight'
@@ -32,9 +33,10 @@ export function ExercisePage({ week, lesson, source, progress, onProgress }: Exe
       <h1>{lesson.title}</h1>
       <p className="lede">{lesson.summary}</p>
       <p>
-        The stubs are marked <code>sorry</code>. Their types are the specs. Replace each <code>sorry</code> with a term or a
-        proof. Stay in this file — the solution key is not loaded into the site.
+        Open the complete file in Lean 4 Web. Replace each <code>sorry</code> and follow the comments in the file.
+        If the link is too long for your browser, copy the source into the editor.
       </p>
+      <PlainEnglish lesson={lesson} />
       {source ? (
         <>
           <div className="actions">
@@ -60,7 +62,11 @@ export function ExercisePage({ week, lesson, source, progress, onProgress }: Exe
           {copyFailed ? (
             <p role="status">The browser refused the clipboard. Select the source below and copy it yourself.</p>
           ) : null}
-          <LeanCode source={source} />
+          <ExerciseHints lesson={lesson} />
+          {week.weekNumber === 1 && (
+            <p><a href={githubFileUrl('Exercises/Week01/Hints.md')} target="_blank" rel="noreferrer">Hints for each Week 1 stub</a></p>
+          )}
+          <LeanCode className="code-block exercise-source" source={source} />
         </>
       ) : (
         <p role="alert">
@@ -68,19 +74,11 @@ export function ExercisePage({ week, lesson, source, progress, onProgress }: Exe
           <code>Exercises/</code>.
         </p>
       )}
-      <h2>Hints</h2>
-      <ol className="hint-list">
-        {lesson.hints.map((hint) => (
-          <li key={hint.level}>
-            <strong>Hint {hint.level}.</strong> {hint.text}
-          </li>
-        ))}
-      </ol>
-      <p className="note">Per-stub ladders live in the <code>Hints.md</code> next to the exercise, for when you are in an editor.</p>
       <p className="actions">
         <button type="button" className="button" onClick={toggleComplete} aria-pressed={completed}>
           {completed ? 'Marked complete' : 'Mark exercise complete'}
         </button>
+        <a href={hrefFor({ name: 'week', weekNumber: week.weekNumber })}>All lessons</a>
         <a href={hrefFor({ name: 'lesson', weekNumber: week.weekNumber, lessonId: lesson.id })}>Back to the questions</a>
       </p>
     </article>

@@ -1,6 +1,9 @@
 import Init
 
 /-!
+Quick read — An AST is a tree of source code. Folding computes constant parts
+early. Compare the values of the two trees under the same variable assignments.
+
 # Week 2 · Lesson 04 — Constant-folding soundness
 
 MiniVM expressions are a tree. `eval` gives a tree its meaning in an environment.

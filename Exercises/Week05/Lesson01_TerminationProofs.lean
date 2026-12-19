@@ -1,8 +1,12 @@
 /-!
+Quick read — termination_by names a quantity that cannot shrink forever.
+decreasing_by proves each recursive call shrinks it. Halting and finding the right
+result are separate promises.
+
 # Week 5, Lesson 1 — Termination proofs
 
-MiniVM will loop forever if a jump never lowers a measure. Lean accepts a
-recursive definition only when every call is justified by structural recursion
+An unbounded jump can run forever. Lean accepts a total recursive
+definition when every call is justified by structural recursion
 or by a well-founded measure (`termination_by`, proved with `decreasing_by`).
 
 Socratic prompt, before you read on: for each definition below, predict whether

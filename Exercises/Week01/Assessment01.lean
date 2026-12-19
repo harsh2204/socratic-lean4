@@ -1,4 +1,7 @@
 /-!
+Quick read — Before choosing a tactic, read ¬ (∀ …) as “the promise fails
+somewhere”. Which input would expose the bug?
+
 @exercise assessment01
 @title Week 1 Assessment
 @week 1

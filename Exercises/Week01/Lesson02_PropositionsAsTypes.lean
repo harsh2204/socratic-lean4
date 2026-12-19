@@ -1,4 +1,8 @@
 /-!
+Quick read — Curry–Howard means a proof is a value of the claimed type. Read ∧ as
+“and”, ∨ as “or”, ¬ as “not” and ↔ as “if and only if”. Above ⊢ are your inputs,
+after it is your goal.
+
 @exercise lesson02
 @title Propositions as Types
 @week 1
@@ -12,7 +16,7 @@ evidence of `q`. `rfl` closes a goal that is already definitionally
 equal. `exact` hands over a term of the goal's type. `intro` names
 a hypothesis, the same way `fun` names a parameter.
 
-The `#guard` lines check Boolean computation. They do not inhabit a
+These `#guard` lines check Boolean computation. They do not inhabit a
 `Prop`. The compiler checking your proof term is the test for the
 theorems below.
 
@@ -34,13 +38,12 @@ def andIntro (p q : Prop) (hp : p) (hq : q) : p ∧ q :=
 #check andIntro
 
 /-
-Socratic prompt. `andIntro` has type `(hp : p) → (hq : q) → p ∧ q`.
+Socratic prompt. `andIntro p q` has type `(hp : p) → (hq : q) → p ∧ q`.
 That is a function type. What argument is missing if you try to
 `exact` a proof of `p` at a goal of `p ∧ q`?
 
-Break it. Uncomment and read the error: `exact` will say the term
-has the wrong type. What does it claim `True` has, and what does
-the goal demand?
+Break it. Copy the lines outside this block and remove `--`.
+What does `True.intro` prove, and what does the goal demand?
 
 -- theorem bogus : True ∧ False := by
 --   exact True.intro

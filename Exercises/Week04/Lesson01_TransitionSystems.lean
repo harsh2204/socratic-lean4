@@ -1,4 +1,7 @@
 /-!
+Quick read — Read Reachable as a log of how you got here. To prove safety, check
+boot and show that one legal move keeps the guarantee.
+
 # Week 4, Lesson 1 — Transition systems
 
 MiniVM's fetch–execute loop is a state machine. This file fixes the vocabulary
@@ -16,8 +19,8 @@ a safety property that is true but *not* inductive.
 
 Socratic prompts sit in the doc-comments. Answer the question, then write the proof.
 
-Proofs that use `simp` depend only on the kernel axioms `propext`, `Classical.choice`,
-and occasionally `Quot.sound`. There is no `sorryAx`.
+The solution audit checks the axioms used by completed proofs. Every
+remaining exercise placeholder still relies on `sorryAx`.
 -/
 
 namespace Week04.Lesson01
@@ -108,7 +111,7 @@ inductive Reachable (program : List Op) : Config → Prop where
   | init : Reachable program init
   | step {config : Config} : Reachable program config → Reachable program (step program config)
 
-/-- Safety: every reachable configuration stays inside the program. -/
+/-- Safety: pc can reach the end of the program but cannot go past it. -/
 theorem reachable_pc_bounded (program : List Op) (config : Config)
     (hReach : Reachable program config) : config.pc ≤ program.length := by
   sorry

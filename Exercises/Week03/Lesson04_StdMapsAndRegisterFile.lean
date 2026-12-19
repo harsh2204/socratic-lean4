@@ -1,4 +1,7 @@
 /-
+Quick read — m[k]? returns some value or none. getD supplies a default. Compare
+reading the written key with reading a different one.
+
 EXERCISE. Prove every `sorry`. Leave the definitions and the `#guard` tests alone.
 This file imports only the Lean prelude and `Std`, so it also runs unchanged at
 https://live.lean-lang.org .

@@ -37,6 +37,10 @@ export function emptyProgress(): Progress {
   }
 }
 
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
 function isEvidence(value: unknown): value is Evidence {
   if (typeof value !== 'object' || value === null) {
     return false
@@ -44,13 +48,13 @@ function isEvidence(value: unknown): value is Evidence {
   const record = value as Record<string, unknown>
   const diagnostic = record.diagnostic
   return (
-    typeof record.cleanSolves === 'number' &&
-    typeof record.hintedSolves === 'number' &&
-    typeof record.reveals === 'number' &&
-    typeof record.defended === 'number' &&
+    isCount(record.cleanSolves) &&
+    isCount(record.hintedSolves) &&
+    isCount(record.reveals) &&
+    isCount(record.defended) &&
     typeof record.edgeSolved === 'boolean' &&
-    typeof record.reviewPasses === 'number' &&
-    typeof record.reviewFails === 'number' &&
+    isCount(record.reviewPasses) &&
+    isCount(record.reviewFails) &&
     (diagnostic === 'unasked' || diagnostic === 'right' || diagnostic === 'wrong')
   )
 }
@@ -62,11 +66,12 @@ function isSession(value: unknown): value is Session {
   const record = value as Record<string, unknown>
   const phase = record.phase
   return (
-    typeof record.index === 'number' &&
+    (record.reviewId === undefined || typeof record.reviewId === 'string') &&
+    isCount(record.index) &&
     (phase === 'ask' || phase === 'feedback' || phase === 'devil' || phase === 'resolved') &&
-    typeof record.attempts === 'number' &&
-    typeof record.hintsOpened === 'number' &&
-    typeof record.devilAttempts === 'number' &&
+    isCount(record.attempts) &&
+    isCount(record.hintsOpened) && record.hintsOpened <= 3 &&
+    isCount(record.devilAttempts) &&
     typeof record.mainClean === 'boolean' &&
     typeof record.revealed === 'boolean' &&
     (record.devilCorrect === null || typeof record.devilCorrect === 'boolean')
@@ -86,7 +91,7 @@ function isDiagnosticRecord(value: unknown): value is DiagnosticRecord {
       return false
     }
     const item = answer as Record<string, unknown>
-    return typeof item.questionId === 'string' && typeof item.choiceIndex === 'number' && typeof item.correct === 'boolean'
+    return typeof item.questionId === 'string' && isCount(item.choiceIndex) && typeof item.correct === 'boolean'
   })
 }
 
@@ -133,21 +138,22 @@ export function parseProgress(value: unknown): Progress | null {
   return progress
 }
 
-export function loadProgress(storage: Storage): Progress {
-  const raw = storage.getItem(STORAGE_KEY)
-  if (!raw) {
-    return emptyProgress()
-  }
+export function loadProgress(): Progress {
   try {
-    const parsed: unknown = JSON.parse(raw)
-    return parseProgress(parsed) ?? emptyProgress()
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    return (raw && parseProgress(JSON.parse(raw))) || emptyProgress()
   } catch {
     return emptyProgress()
   }
 }
 
-export function saveProgress(storage: Storage, progress: Progress): void {
-  storage.setItem(STORAGE_KEY, JSON.stringify(progress))
+export function saveProgress(progress: Progress): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(progress))
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function evidenceFor(progress: Progress, subskillId: string): Evidence {

@@ -1,3 +1,4 @@
+import { choiceOrder } from '../lib/practice'
 import { useState } from 'react'
 import type { DiagnosticQuestion, WeekFile } from '../content/schema'
 import { LeanCode } from '../lib/highlight'
@@ -37,7 +38,7 @@ export function DiagnosticPage({ week, progress, onProgress }: DiagnosticPagePro
         <h1>
           {correctCount} of {week.diagnostic.length}
         </h1>
-        <p className="lede">The placement is over, so the answers are on the table. This was a measurement, not a lesson.</p>
+        <p className="lede">Use the missed questions to choose your next lesson.</p>
         <ol className="result-list">
           {week.diagnostic.map((question) => {
             const answer = record.answers.find((item) => item.questionId === question.id)
@@ -46,6 +47,8 @@ export function DiagnosticPage({ week, progress, onProgress }: DiagnosticPagePro
               <li key={question.id} className={answer?.correct ? 'is-right' : 'is-wrong'}>
                 <p>{question.prompt}</p>
                 <p>{answer?.correct ? 'Your answer holds.' : `Your answer was: ${chosen ?? 'blank'}`}</p>
+                {question.codeSnippet && <LeanCode source={question.codeSnippet} />}
+                <p><strong>Correct choice</strong> · {question.options[question.correctIndex]}</p>
                 <p>{question.explanation}</p>
               </li>
             )
@@ -99,12 +102,9 @@ export function DiagnosticPage({ week, progress, onProgress }: DiagnosticPagePro
     const completed = answers.length >= week.diagnostic.length
     const evidence = { ...progress.evidence }
     if (completed) {
-      for (const item of week.diagnostic) {
-        const matching = answers.find((answer) => answer.questionId === item.id)
-        if (!matching) {
-          continue
-        }
-        evidence[item.subskillId] = applyDiagnostic(evidence[item.subskillId] ?? evidenceFor(progress, item.subskillId), matching.correct)
+      for (const { subskillId } of week.diagnostic) {
+        const seen = week.diagnostic.some((item, i) => item.subskillId === subskillId && answers[i]?.correct)
+        evidence[subskillId] = applyDiagnostic(evidenceFor(progress, subskillId), seen)
       }
     }
     onProgress({
@@ -116,6 +116,7 @@ export function DiagnosticPage({ week, progress, onProgress }: DiagnosticPagePro
       },
     })
     setSelected(null)
+    window.scrollTo(0, 0)
   }
 
   return (
@@ -131,7 +132,7 @@ export function DiagnosticPage({ week, progress, onProgress }: DiagnosticPagePro
         </h2>
         {question.codeSnippet ? <LeanCode source={question.codeSnippet} /> : null}
         <div className="choices">
-          {question.options.map((option, optionIndex) => (
+          {choiceOrder(question.id, question.options).map((optionIndex) => (
             <button
               key={optionIndex}
               type="button"
@@ -140,7 +141,7 @@ export function DiagnosticPage({ week, progress, onProgress }: DiagnosticPagePro
               data-testid={`choice-${optionIndex}`}
               onClick={() => setSelected(optionIndex)}
             >
-              {option}
+              {question.options[optionIndex]}
             </button>
           ))}
         </div>

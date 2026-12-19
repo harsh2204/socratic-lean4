@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@v1
+      - name: Prove the axiom checker notices sorryAx
+        run: lake exe checkAxioms --expect-sorry
+      - name: Solution key has no sorry
+        run: |
+          if grep -R -n -E '\bsorry\b' Solutions; then
+            echo "Solutions contains sorry"
+            exit 1
+          fi
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install site dependencies
+        working-directory: web
+        run: npm ci
+      - name: Check and build the site
+        working-directory: web
+        run: npm run build

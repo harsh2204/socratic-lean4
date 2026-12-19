@@ -1,0 +1,6 @@
+.lake/
+build/
+web/node_modules/
+web/dist/
+*.olean
+.DS_Store

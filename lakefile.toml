@@ -1,0 +1,24 @@
+name = "socratic-lean4"
+version = "0.1.0"
+defaultTargets = ["Exercises", "Solutions", "checkAxioms"]
+testDriver = "checkAxioms"
+
+[[lean_lib]]
+name = "Exercises"
+globs = ["Exercises.+"]
+
+[[lean_lib]]
+name = "Solutions"
+globs = ["Solutions.+"]
+
+# Fixture only. Not a course library. Gives `scripts.SorryProbe` a build target
+# so `checkAxioms --expect-sorry` has an olean to import.
+[[lean_lib]]
+name = "SorryProbe"
+globs = ["scripts.SorryProbe"]
+
+[[lean_exe]]
+name = "checkAxioms"
+root = "scripts.CheckAxioms"
+supportInterpreter = true
+extraDepTargets = ["Solutions"]

@@ -1,0 +1,544 @@
+{
+  "weekNumber": 1,
+  "id": "week01",
+  "title": "Types as Specs",
+  "subtitle": "The reflexes, before the machine exists",
+  "storyArc": "MiniVM is not on the page yet. This week trains the four moves every later proof of that machine will use: read a type as a spec, treat a proof as a program, rewrite an equation until it is reflexive, and kill a false universal with one input. The assessment mixes them the way a compiler argument mixes them.",
+  "estimatedHours": 8,
+  "subskills": [
+    {
+      "id": "w1.types",
+      "name": "Types as contracts",
+      "description": "Read a Lean type as a specification, inhabit it with a total function, and use the compiler error as the spec you missed."
+    },
+    {
+      "id": "w1.curry",
+      "name": "Propositions as types",
+      "description": "Build a proof with intro and exact. An implication is a function, and a conjunction is a pair of proofs."
+    },
+    {
+      "id": "w1.eq",
+      "name": "Equational reasoning",
+      "description": "Rewrite with rw and calc. Know which direction a lemma points, and when a step is false for a concrete value."
+    },
+    {
+      "id": "w1.specs",
+      "name": "Specs and counterexamples",
+      "description": "State a claim about a tiny evaluator, and either prove it or refute it with one input. Saturation is the usual trap."
+    },
+    {
+      "id": "w1.integrate",
+      "name": "Mixed arguments",
+      "description": "Choose the right move without a lesson label: cases when a match is stuck, a counterexample when a quantifier is false, calc when the hypotheses are the proof."
+    }
+  ],
+  "diagnostic": [
+    {
+      "id": "d1",
+      "subskillId": "w1.types",
+      "difficulty": "easy",
+      "prompt": "What is the type of this function?",
+      "codeSnippet": "fun (n : Nat) => n + 1",
+      "options": ["Nat", "Nat → Nat", "Prop", "Nat → Prop"],
+      "correctIndex": 1,
+      "explanation": "The parameter is a Nat and the body n + 1 is a Nat, so the function has type Nat → Nat. It is a program, not a proposition."
+    },
+    {
+      "id": "d2",
+      "subskillId": "w1.curry",
+      "difficulty": "easy",
+      "prompt": "Which of these is a proposition?",
+      "options": ["Nat", "fun (n : Nat) => n + 1", "2 + 2 = 4", "true"],
+      "correctIndex": 2,
+      "explanation": "2 + 2 = 4 is a Prop. Nat is a Type, the fun is a function, and true is a Bool, not a proof."
+    },
+    {
+      "id": "d3",
+      "subskillId": "w1.eq",
+      "difficulty": "medium",
+      "prompt": "The goal is n + 0 = n. You run rw [Nat.add_zero]. What happens?",
+      "codeSnippet": "theorem add_zero_goal (n : Nat) : n + 0 = n := by\n  rw [Nat.add_zero]",
+      "options": [
+        "The goal closes. rw rewrites it to n = n and finishes with reflexivity.",
+        "The goal becomes 0 = n, because rw rewrites only the right-hand side.",
+        "Nothing changes. n + 0 is already definitionally n, so rw is rejected.",
+        "The goal becomes n + 0 = n + 0."
+      ],
+      "correctIndex": 0,
+      "explanation": "Nat.add_zero says n + 0 = n. Rewriting the goal with it produces n = n, and rw closes a goal that has become reflexive."
+    },
+    {
+      "id": "d4",
+      "subskillId": "w1.specs",
+      "difficulty": "medium",
+      "prompt": "Someone claims ∀ n : Nat, (n - 1) + 1 = n. Which value kills the claim?",
+      "options": [
+        "n = 1, because (1 - 1) + 1 evaluates to 2.",
+        "n = 0, because subtraction on Nat saturates: (0 - 1) + 1 = 1.",
+        "n = 2, because (2 - 1) + 1 evaluates to 3.",
+        "No counterexample exists. The claim is true for every Nat."
+      ],
+      "correctIndex": 1,
+      "explanation": "Nat subtraction stops at 0, so 0 - 1 = 0 and then adding 1 yields 1. At n = 1 and n = 2 the equation holds, so those values are not counterexamples."
+    },
+    {
+      "id": "d5",
+      "subskillId": "w1.integrate",
+      "difficulty": "hard",
+      "prompt": "You know f 0 = 0 and ∀ n, f (n + 1) = f n + 2. What must f 2 be, and what does one #guard not prove?",
+      "options": [
+        "f 2 = 2, because each step adds 1. A #guard would prove it for every n.",
+        "f 2 = 0, because f 0 = 0 and rewriting does not change values.",
+        "f 2 = 4. The chain uses the hypotheses for every such f. A #guard only checks one concrete call.",
+        "Nothing is forced. The two hypotheses do not determine f 2."
+      ],
+      "correctIndex": 2,
+      "explanation": "f 1 = f 0 + 2 = 2 and f 2 = f 1 + 2 = 4. A #guard on one input is a test of one program. The universal claim needs the chain from the two hypotheses."
+    }
+  ],
+  "lessons": [
+    {
+      "id": "lesson01",
+      "number": 1,
+      "title": "Types as contracts",
+      "subskillIds": ["w1.types"],
+      "exercisePath": "Exercises/Week01/Lesson01_TypesAndFunctions.lean",
+      "solutionPath": "Solutions/Week01/Lesson01_TypesAndFunctions.lean",
+      "summary": "A type is a spec the compiler enforces before any test runs. You inhabit small types — products, Option, a traffic light — and you read a rejected file as a spec you failed to meet. These are the same moves MiniVM will later use to say which stack operations are even legal.",
+      "socraticPrompts": [
+        {
+          "id": "t1",
+          "type": "predict",
+          "prompt": "safeHead returns Option α. What does it return on the empty list?",
+          "codeSnippet": "def safeHead {α : Type} (xs : List α) : Option α :=\n  match xs with\n  | [] => none\n  | x :: _ => some x\n\n#eval safeHead ([] : List Nat)",
+          "options": [
+            "some 0 — the default Nat",
+            "none — there is no head to return",
+            "It fails to elaborate, because [] has no type",
+            "[] itself, because the input was a list"
+          ],
+          "correctIndex": 1,
+          "devilsAdvocate": "You wrote ([] : List Nat), so the result should be a List Nat, namely []. Option is only for functions that throw exceptions.",
+          "wrongHint": "Look at the return type, not the element type. Which Option constructor means there is no α?",
+          "explanation": "The ascription fixes the element type of the empty list. It does not change the return type. safeHead returns Option α, and the empty list has no head, so the value is none."
+        },
+        {
+          "id": "t2",
+          "type": "spot-the-flaw",
+          "prompt": "This pattern match is rejected. What is missing?",
+          "codeSnippet": "def brokenNext : Traffic → Traffic\n  | .red => .green\n  | .green => .yellow",
+          "options": [
+            "A return type of Option Traffic. A match cannot return Traffic.",
+            "The .yellow arm. A match on an inductive must cover every constructor.",
+            "deriving Repr. Without it, matches do not elaborate.",
+            "Nothing. A missing arm is a warning, not an error."
+          ],
+          "correctIndex": 1,
+          "devilsAdvocate": "Yellow never occurs if we start from red and only call this function, so the compiler should accept the partial match.",
+          "wrongHint": "Count the constructors of Traffic and the arms of the match.",
+          "explanation": "The type is Traffic → Traffic, so the input may be any constructor, including yellow. Reachability from one start state is a different spec. The elaborator requires a total match."
+        },
+        {
+          "id": "t3",
+          "type": "explain-why",
+          "prompt": "swapPair has type {α β : Type} → α × β → β × α. Why is that type already a specification?",
+          "codeSnippet": "def swapPair {α β : Type} (p : α × β) : β × α :=\n  (p.2, p.1)",
+          "options": [
+            "It is not. A spec is a theorem, and a def is only a program.",
+            "When α and β may differ, the only total function of that type swaps the two components.",
+            "Because Lean erases the body and checks only the name.",
+            "Because a #guard is part of the type."
+          ],
+          "correctIndex": 1,
+          "devilsAdvocate": "If both components are Nat, a function of that type could add one to each. The type does not force a swap, so a #guard is pointless.",
+          "wrongHint": "What is the type of the first component of the result, in terms of α and β? Where can a value of that type come from?",
+          "explanation": "When α and β may differ, the result's first component has to be the second input component, and the other way around. That is the spec. When both are Nat, other bodies typecheck, which is why the worked example keeps a #guard on a mixed pair."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Read the type before the body. The return type is the spec you have to inhabit."
+        },
+        {
+          "level": 2,
+          "text": "For Option and Traffic, list every constructor. A missing arm is a missing case of the spec."
+        },
+        {
+          "level": 3,
+          "text": "If α and β differ, you cannot invent a value of one from the other. The pair you were given is the only source."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "r-types-swap",
+          "fromSubskillId": "w1.types",
+          "prompt": "swapPair returns β × α. The input is (1, true). What is the result?",
+          "codeSnippet": "swapPair (1, true)",
+          "options": [
+            "(1, true)",
+            "(true, 1)",
+            "(1, 1)",
+            "The term does not typecheck, because Nat and Bool differ."
+          ],
+          "correctIndex": 1,
+          "explanation": "The components swap. The result type is Bool × Nat, so (true, 1) is the value that matches. Differing component types are exactly what makes the type a spec."
+        }
+      ]
+    },
+    {
+      "id": "lesson02",
+      "number": 2,
+      "title": "Propositions as types",
+      "subskillIds": ["w1.curry"],
+      "exercisePath": "Exercises/Week01/Lesson02_PropositionsAsTypes.lean",
+      "solutionPath": "Solutions/Week01/Lesson02_PropositionsAsTypes.lean",
+      "summary": "A proof is a program whose type is the claim. intro names a hypothesis. exact supplies a term of the goal type. Conjunction is a pair of proofs. Negation is a function into False. Later, MiniVM's safety theorems will be this same shape: from a well-formed state, produce a well-formed next state.",
+      "socraticPrompts": [
+        {
+          "id": "c1",
+          "type": "explain-why",
+          "prompt": "andIntro is a def, not a theorem. What does the type (hp : p) → (hq : q) → p ∧ q say?",
+          "codeSnippet": "def andIntro (p q : Prop) (hp : p) (hq : q) : p ∧ q :=\n  And.intro hp hq",
+          "options": [
+            "It is illegal. A definition cannot return a Prop.",
+            "A proof of p ∧ q is a function that consumes a proof of p and a proof of q.",
+            "p and q have to be Bool values.",
+            "And.intro is an extra axiom, so the definition cannot live in Init."
+          ],
+          "correctIndex": 1,
+          "devilsAdvocate": "Functions are programs and propositions are specifications. A def that returns a Prop is not a proof.",
+          "wrongHint": "Read the type as: from evidence of p and evidence of q, produce evidence of p ∧ q.",
+          "explanation": "The implication and the function type are the same construction. And.intro hp hq is the program that meets the spec p ∧ q. Calling it a def does not make it less of a proof."
+        },
+        {
+          "id": "c2",
+          "type": "spot-the-flaw",
+          "prompt": "The goal is p ∧ q. The context has hp : p and hq : q. Why does exact hp fail?",
+          "codeSnippet": "example (p q : Prop) (hp : p) (hq : q) : p ∧ q := by\n  exact hp",
+          "options": [
+            "exact only works on True.",
+            "hp proves p, and p is not the goal p ∧ q.",
+            "exact cannot be used inside a tactic block.",
+            "hp and hq have to be combined with rfl."
+          ],
+          "correctIndex": 1,
+          "devilsAdvocate": "Then exact (And.intro hp hq) is also wrong, because And.intro builds data and the goal is a Prop.",
+          "wrongHint": "Compare the type of hp with the goal type.",
+          "explanation": "exact demands a term of the goal type. hp has type p. And.intro hp hq has type p ∧ q, which is the goal. A constructor of a proposition is a proof, not a detour around one."
+        },
+        {
+          "id": "c3",
+          "type": "explain-why",
+          "prompt": "What is ¬False definitionally, and which term proves it?",
+          "options": [
+            "¬False is False ∧ False, proved by And.intro.",
+            "¬False is False → False, proved by intro h followed by exact h.",
+            "¬False is True, proved by rfl with no intro.",
+            "¬False is unprovable, because negation needs Classical.choice."
+          ],
+          "correctIndex": 1,
+          "devilsAdvocate": "The identity function on False returns False, so it cannot be a proof of a negation.",
+          "wrongHint": "Unfold ¬ once. What are the domain and the codomain of the arrow?",
+          "explanation": "¬p is p → False. For p := False the identity fun h => h turns a hypothetical proof of False into a proof of False. That is exactly False → False, and it is constructive."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Treat the goal as a function type. intro names the argument the goal is asking for."
+        },
+        {
+          "level": 2,
+          "text": "exact needs a term whose type is the goal, not a nearby hypothesis of a smaller type."
+        },
+        {
+          "level": 3,
+          "text": "Unfold ¬p to p → False, and build p ∧ q with And.intro, before you reach for a fancier tactic."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "r-types-map",
+          "fromSubskillId": "w1.types",
+          "prompt": "mapOption has type (α → β) → Option α → Option β. What is mapOption f none?",
+          "codeSnippet": "def mapOption {α β : Type} (f : α → β) : Option α → Option β\n  | none => none\n  | some a => some (f a)",
+          "options": [
+            "some (f none)",
+            "none — f is never called",
+            "It depends on what f returns",
+            "A type error, because none has no element type"
+          ],
+          "correctIndex": 1,
+          "explanation": "The none arm returns none without using f. There is no α to pass in. The function type says f is available; the match says it is not used on the empty case."
+        }
+      ]
+    },
+    {
+      "id": "lesson03",
+      "number": 3,
+      "title": "Equational reasoning",
+      "subskillIds": ["w1.eq"],
+      "exercisePath": "Exercises/Week01/Lesson03_EquationalReasoning.lean",
+      "solutionPath": "Solutions/Week01/Lesson03_EquationalReasoning.lean",
+      "summary": "rw replaces the left side of a lemma with the right side, and closes the goal when both sides become the same term. calc is a chain of those steps. A step that fails for one number is not a proof. MiniVM's compiler proof will be a calc of this kind: source evaluation equals bytecode evaluation, one rewrite at a time.",
+      "socraticPrompts": [
+        {
+          "id": "e1",
+          "type": "explain-why",
+          "prompt": "The hypothesis is h : a = b and the goal is b = a. Why does rw [h] close the goal?",
+          "codeSnippet": "theorem flip (a b : Nat) (h : a = b) : b = a := by\n  rw [h]",
+          "options": [
+            "It does not. h points the wrong way, so only rw [← h] can fire, and the goal stays open.",
+            "rw [h] rewrites the a in b = a into b, leaving b = b, and rw closes that reflexive goal.",
+            "rw rewrites the left-hand b into a, because it always prefers the left side of the goal.",
+            "rw copies h into the goal and leaves a = b."
+          ],
+          "correctIndex": 1,
+          "devilsAdvocate": "Rewrite only turns a goal into another goal. It can never close anything, so a separate rfl is mandatory.",
+          "wrongHint": "Underline the occurrence of a in the goal. That is the subterm h : a = b can replace.",
+          "explanation": "h lets you replace a with b wherever a occurs. The goal b = a becomes b = b. rw then finishes a reflexive goal, so the tactic block ends without a separate rfl."
+        },
+        {
+          "id": "e2",
+          "type": "spot-the-flaw",
+          "prompt": "What is wrong with this calculation?",
+          "codeSnippet": "theorem bad (n : Nat) : n + 0 = 0 := by\n  calc\n    n + 0 = 0 := by sorry",
+          "options": [
+            "calc cannot start from n + 0.",
+            "The step claims n + 0 = 0, which is false for n = 1.",
+            "calc only works for List, not Nat.",
+            "Replace sorry with exact rfl and the step becomes true."
+          ],
+          "correctIndex": 1,
+          "devilsAdvocate": "For n = 0 the step holds, so the calculation is a valid proof of n + 0 = 0.",
+          "wrongHint": "Instantiate n with 1 and compute both sides.",
+          "explanation": "A calc step is a proof obligation for every n in scope. n = 1 turns the step into 1 = 0. One failing input kills it. The true identity is n + 0 = n."
+        },
+        {
+          "id": "e3",
+          "type": "predict",
+          "prompt": "incr n is some (n + 1). You rewrite the goal incr (n + 0) = some (n + 1) with Nat.add_zero. What remains?",
+          "codeSnippet": "def incr (n : Nat) : Option Nat :=\n  some (n + 1)",
+          "options": [
+            "incr n = some (n + 1), and the definition of incr makes that reflexive. The rewrite edited the argument, not the + 1.",
+            "incr n = some n, because add_zero deletes every successor.",
+            "The goal is unchanged. rw will not rewrite under incr.",
+            "none = some (n + 1)."
+          ],
+          "correctIndex": 0,
+          "devilsAdvocate": "rw unfolds every definition it touches, so it also rewrites the n + 1 inside incr and the right-hand side changes.",
+          "wrongHint": "Nat.add_zero mentions + 0, not + 1. Which subterm of the goal actually matches the lemma?",
+          "explanation": "The lemma rewrites the argument n + 0 to n. It does not rewrite n + 1. The goal becomes incr n = some (n + 1), and incr n is definitionally some (n + 1)."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "rw [h] replaces the left side of h with the right side, at occurrences in the goal."
+        },
+        {
+          "level": 2,
+          "text": "A calc step has to be true for every variable still in scope. Try a small concrete number before you trust it."
+        },
+        {
+          "level": 3,
+          "text": "Rewrite the argument of a function before you unfold the function. Read the lemma's equation literally."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "r-curry-not",
+          "fromSubskillId": "w1.curry",
+          "prompt": "Which type is ¬p?",
+          "options": ["p ∧ False", "p → False", "False → p", "p = False"],
+          "correctIndex": 1,
+          "explanation": "Negation is implication into False. That is why intro, then exact, proves ¬False: the identity has type False → False."
+        }
+      ]
+    },
+    {
+      "id": "lesson04",
+      "number": 4,
+      "title": "Specs and counterexamples",
+      "subskillIds": ["w1.specs"],
+      "exercisePath": "Exercises/Week01/Lesson04_SpecsAndCounterexamples.lean",
+      "solutionPath": "Solutions/Week01/Lesson04_SpecsAndCounterexamples.lean",
+      "summary": "A tiny expression language and a counter that saturates at zero. You prove the equations that are true, and you refute the ones that are not with a single input. MiniVM's decrement will have this same saturation, and a spec that forgets the boundary will be false in the same way.",
+      "socraticPrompts": [
+        {
+          "id": "s1",
+          "type": "counterexample",
+          "prompt": "step increments, and decrements but never below 0. Which state refutes ∀ n, step (step n .dec) .inc = n?",
+          "codeSnippet": "def step (n : Nat) : Cmd → Nat\n  | .inc => n + 1\n  | .dec => n - 1",
+          "options": [
+            "n = 4. Decrement then increment stays at 4.",
+            "n = 0. Decrement saturates, so the following increment yields 1, not 0.",
+            "n = 1. Decrement then increment yields 0.",
+            "The statement is true. Saturation is invisible once you increment."
+          ],
+          "correctIndex": 1,
+          "devilsAdvocate": "n = 1 also fails, because (1 - 1) + 1 = 0. Zero is not the only counterexample.",
+          "wrongHint": "Compute step (step 0 .dec) .inc by hand. Then try n = 1 before you trust it as a second counterexample.",
+          "explanation": "(1 - 1) + 1 = 1, so n = 1 holds and is not a counterexample. At n = 0, 0 - 1 is 0 and the following increment produces 1. One failing input is enough to kill the universal."
+        },
+        {
+          "id": "s2",
+          "type": "spot-the-flaw",
+          "prompt": "The spec says multiplying by one is the same as adding a number to itself, and it was checked on Expr.num 0. Why is the spec false?",
+          "codeSnippet": "-- both sides of the spec at Expr.num 0 are 0",
+          "options": [
+            "It is true. Both sides are 0 on the only input that matters.",
+            "Expr.num 1 evaluates to 1 on the multiply-by-one side and 2 on the add-to-self side.",
+            "Expr cannot represent multiplication, so the spec is meaningless.",
+            "The failure is Expr.num 2, where both sides are 4."
+          ],
+          "correctIndex": 1,
+          "devilsAdvocate": "Expr.num 0 is the interesting boundary, and it holds, so the spec is fine for a compiler.",
+          "wrongHint": "Evaluate both sides on Expr.num 1, not on zero. A holding input is not evidence for a universal.",
+          "explanation": "A universal spec has to survive every expression. num 0 holds (0 = 0) and is not a counterexample. num 1 is 1 on the left and 2 on the right."
+        },
+        {
+          "id": "s3",
+          "type": "explain-why",
+          "prompt": "Why is step (step n .inc) .dec = n true when the swapped order is not?",
+          "options": [
+            "It is not true. Increment saturates too.",
+            "Increment is n + 1, and (n + 1) - 1 is definitionally n. Decrement first can clip at 0.",
+            "Both orders are true, because inc and dec are inverses in the type.",
+            "It is only true for even n."
+          ],
+          "correctIndex": 1,
+          "devilsAdvocate": "Definitional equality never holds for Nat subtraction, so this still needs a lemma from outside Init.",
+          "wrongHint": "Which operation can lose information, and which order applies it first?",
+          "explanation": "(n + 1) - 1 reduces to n by the definition of subtraction on a successor. The other order subtracts first, and 0 - 1 does not produce a predecessor of 0. rfl closes the true direction."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "A single concrete input that fails is a counterexample. An input that holds is not."
+        },
+        {
+          "level": 2,
+          "text": "Try the boundary where Nat subtraction saturates. That boundary is 0."
+        },
+        {
+          "level": 3,
+          "text": "For the true direction, compute (n + 1) - 1 from the definition of subtraction before you search for a lemma."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "r-eq-double",
+          "fromSubskillId": "w1.eq",
+          "prompt": "double n is n + n. The goal is double (n + 0) = n + n. What does rw [Nat.add_zero] do?",
+          "codeSnippet": "def double (n : Nat) : Nat :=\n  n + n",
+          "options": [
+            "It fails, because double is not mentioned by Nat.add_zero.",
+            "It rewrites the argument to n, leaving double n = n + n, which unfolds by reflexivity.",
+            "It rewrites the right-hand side to 0.",
+            "It turns the goal into double 0 = 0."
+          ],
+          "correctIndex": 1,
+          "explanation": "The lemma rewrites n + 0 inside the argument. Unfolding double then produces n + n = n + n, and rw closes it."
+        }
+      ]
+    },
+    {
+      "id": "assessment01",
+      "number": 5,
+      "title": "Assessment",
+      "subskillIds": ["w1.integrate"],
+      "exercisePath": "Exercises/Week01/Assessment01.lean",
+      "solutionPath": "Solutions/Week01/Assessment01.lean",
+      "summary": "No lesson label on the moves. A door that toggles, a late penalty that saturates, and a numeric consequence of two equations. Decide whether the next step is cases, a counterexample, or calc. This is the shape of a MiniVM argument once the machine exists: a state invariant, a boundary that clips, and a chain from the spec to a concrete answer.",
+      "socraticPrompts": [
+        {
+          "id": "i1",
+          "type": "explain-why",
+          "prompt": "toggle swaps .open and .closed. Why does toggle (toggle d) = d need cases rather than a bare rfl?",
+          "codeSnippet": "def toggle : Door → Door\n  | .open => .closed\n  | .closed => .open",
+          "options": [
+            "rfl would work. Two toggles are definitionally the identity for a variable d.",
+            "toggle matches on d. Until cases splits the constructors, the match does not reduce, so the two sides are not yet the same term.",
+            "cases is required because the statement is false for .open.",
+            "Equality on inductives always needs Classical.choice."
+          ],
+          "correctIndex": 1,
+          "devilsAdvocate": "If rfl fails, the theorem is false and the definition of toggle should be changed.",
+          "wrongHint": "In the goal, is d a constructor or a variable? A match stuck on a variable does not compute.",
+          "explanation": "Definitional equality computes when the scrutinee is a constructor. cases d produces two goals, and each one reduces to rfl. The statement is true; it is not one closed computation on a variable."
+        },
+        {
+          "id": "i2",
+          "type": "counterexample",
+          "prompt": "penalty late amount subtracts 1 when late is true, and stops at 0. Which call refutes the claim that a late penalty always returns a strictly smaller Nat?",
+          "codeSnippet": "def penalty (late : Bool) (amount : Nat) : Nat :=\n  if late then amount - 1 else amount",
+          "options": [
+            "penalty true 3, which returns 2.",
+            "penalty false 3, which returns 3.",
+            "penalty true 0, which returns 0, not a smaller Nat.",
+            "penalty true 1, which returns 0, and 0 is strictly smaller than 1."
+          ],
+          "correctIndex": 2,
+          "devilsAdvocate": "penalty false 3 returns 3, so the function is not strict there either. That is the counterexample to the late-penalty claim.",
+          "wrongHint": "The claim says when late is true. Strictly smaller than 0 is impossible. What does the function return on that input?",
+          "explanation": "penalty false 3 is outside the claim, because the penalty is not late. penalty true 1 returns 0, which is strictly smaller, so it does not refute the claim. penalty true 0 is late and returns 0."
+        },
+        {
+          "id": "i3",
+          "type": "explain-why",
+          "prompt": "From f 0 = 0 and ∀ n, f (n + 1) = f n + 2, why is calc the right shape for f 2 = 4, rather than one #guard f 2 == 4?",
+          "options": [
+            "#guard proves the universal hypotheses, so calc is only a comment.",
+            "#guard checks one evaluation of one program. calc chains the two hypotheses and applies to every f that satisfies them.",
+            "calc calls simp and therefore proves every numeric goal.",
+            "They are the same check. Lean erases the difference."
+          ],
+          "correctIndex": 1,
+          "devilsAdvocate": "If #guard f 2 == 4 passes, every function satisfying the two hypotheses has been checked.",
+          "wrongHint": "What would still be true if f were an arbitrary function you did not define, and you only had the two equations?",
+          "explanation": "A guard tests the f you defined, at one input. Another function could meet the same two equations. The calc uses only those equations, so the consequence holds for every such f. That is the difference between a test and a proof."
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "If a match is stuck on a variable, split the variable before you hope for rfl."
+        },
+        {
+          "level": 2,
+          "text": "Read the quantifiers and the side conditions. A counterexample has to meet the premises and break the conclusion."
+        },
+        {
+          "level": 3,
+          "text": "A #guard is one test of one program. A calc that cites hypotheses is a proof about every program that meets them."
+        }
+      ],
+      "spacedReview": [
+        {
+          "id": "r-specs-sat",
+          "fromSubskillId": "w1.specs",
+          "prompt": "Which input is a counterexample to ∀ n : Nat, (n - 1) + 1 = n?",
+          "options": ["n = 2", "n = 0", "n = 1", "There is no counterexample."],
+          "correctIndex": 1,
+          "explanation": "At 0, Nat subtraction saturates and the left side is 1. At 1 and at 2 the equation holds, so those are not counterexamples."
+        },
+        {
+          "id": "r-integrate-guard",
+          "fromSubskillId": "w1.integrate",
+          "prompt": "A #guard shows f 2 == 4 for one definition of f. What does that check not show?",
+          "options": [
+            "That this particular f returns 4 at 2.",
+            "That every f with f 0 = 0 and f (n + 1) = f n + 2 satisfies f 2 = 4.",
+            "That the expression 2 + 2 is the Nat 4.",
+            "That #guard expects a Bool."
+          ],
+          "correctIndex": 1,
+          "explanation": "The guard evaluates one function at one input. The claim about every f needs the equations, chained, and does not follow from the guard."
+        }
+      ]
+    }
+  ]
+}

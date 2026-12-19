@@ -1,6 +1,9 @@
 import Std.Tactic.BVDecide
 
 /-!
+Quick read — Read sealed = true → … as a promise that applies when the seal is
+set. What connects the total to progress before that moment?
+
 # Week 4 assessment — seal the boot checksum
 
 The boot firmware charges a device by incrementing `sum` once per loop index,
@@ -17,7 +20,7 @@ small cannot wrap an 8-bit adder.
 `bv_decide` may depend on `propext`, `Classical.choice`, `Quot.sound`, and a
 generated `‹theorem›._native.bv_decide.ax_*` axiom (`Lean.Meta.nativeEqTrue`),
 which trusts the compiler on the verified LRAT checker. That is the Lean 4.37
-form of `Lean.ofReduceBool` / `Lean.trustCompiler`. These proofs do not use `sorryAx`.
+form of `Lean.ofReduceBool` / `Lean.trustCompiler`. The completed key must still pass the axiom audit.
 -/
 
 namespace Week04.Assessment04

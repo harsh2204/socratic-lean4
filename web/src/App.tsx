@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { discoverCourse } from '../courseData'
+import { Decoder } from './components/StudyTools'
 import { roadmapWeek } from './content/schema'
 import { DiagnosticPage } from './components/DiagnosticPage'
 import { ExercisePage } from './components/ExercisePage'
@@ -15,7 +16,11 @@ const course = discoverCourse()
 function useRoute(): Route {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash))
   useEffect(() => {
-    const onChange = () => setRoute(parseRoute(window.location.hash))
+    const onChange = () => {
+      setRoute(parseRoute(window.location.hash))
+      window.scrollTo(0, 0)
+      document.getElementById('main')?.focus({ preventScroll: true })
+    }
     window.addEventListener('hashchange', onChange)
     return () => window.removeEventListener('hashchange', onChange)
   }, [])
@@ -25,7 +30,10 @@ function useRoute(): Route {
 function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="site">
-      <a className="skip" href="#main">
+      <a className="skip" href="#main" onClick={(event) => {
+        event.preventDefault()
+        document.getElementById('main')?.focus()
+      }}>
         Skip to content
       </a>
       <header className="topbar">
@@ -34,15 +42,15 @@ function Shell({ children }: { children: ReactNode }) {
           <span>Building &amp; Verifying MiniVM</span>
         </a>
         <nav>
+          <Decoder weeks={course.weeks} />
           <a href={hrefFor({ name: 'home' })}>Course</a>
           <a href={hrefFor({ name: 'progress' })}>Progress</a>
         </nav>
       </header>
-      <main id="main">{children}</main>
+      <main id="main" tabIndex={-1}>{children}</main>
       <footer>
         <p>
-          Init and Std only in Week 1. Proofs are checked with <code>lake build</code> and an axiom audit that rejects{' '}
-          <code>sorryAx</code>.
+          Lean 4.37.1 · Replace every <code>sorry</code> in your exercise. CI audits the solution key for unproved assumptions.
         </p>
       </footer>
     </div>
@@ -55,9 +63,10 @@ function weekByNumber(weekNumber: number) {
 
 export function App() {
   const route = useRoute()
-  const [progress, setProgress] = useState<Progress>(() => loadProgress(window.localStorage))
+  const [progress, setProgress] = useState<Progress>(() => loadProgress())
+  const [stored, setStored] = useState(true)
   useEffect(() => {
-    saveProgress(window.localStorage, progress)
+    setStored(saveProgress(progress))
   }, [progress])
 
   let body: ReactNode
@@ -142,5 +151,10 @@ export function App() {
     }
   }
 
-  return <Shell>{body}</Shell>
+  return (
+    <Shell>
+      {!stored && <p role="alert">Browser storage is unavailable. Export your work from Progress before leaving.</p>}
+      <div key={hrefFor(route)}>{body}</div>
+    </Shell>
+  )
 }

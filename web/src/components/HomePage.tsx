@@ -4,7 +4,6 @@ import type { DiscoveredCourse } from '../../courseData'
 import { hrefFor } from '../lib/route'
 import { masteryPercent } from '../lib/mastery'
 import type { Progress } from '../lib/progress'
-import { SkillMap } from './SkillMap'
 
 type HomePageProps = {
   course: DiscoveredCourse
@@ -18,10 +17,9 @@ function openCard(week: WeekFile, progress: Progress) {
   )
   return (
     <a className="week-card is-open" href={hrefFor({ name: 'week', weekNumber: week.weekNumber })} data-testid={`week-card-${week.id}`}>
-      <p className="eyebrow">Week {week.weekNumber} · Open · about {formatEstimatedHours(week.estimatedHours)}</p>
+      <p className="eyebrow">Week {week.weekNumber} · about {formatEstimatedHours(week.estimatedHours)}</p>
       <h2>{week.title}</h2>
-      <p className="subtitle">{week.subtitle}</p>
-      <p>{week.storyArc}</p>
+      <p>{week.plainEnglish}</p>
       <p className="meta">
         {week.lessons.length} lessons · mastery {percent}%
       </p>
@@ -74,37 +72,22 @@ export function HomePage({ course, progress }: HomePageProps) {
           <p className="eyebrow">A six-week engineering course</p>
           <h1>Building &amp; Verifying MiniVM</h1>
           <p className="lede">
-            You start where a strong engineer starts with Lean 4: types, functions, and proofs that are programs. Six weeks later
-            you ship MiniVM, a formally verified stack machine, and a compiler pass that emits its bytecode and proves the pass
-            preserves meaning.
+            Build a small stack machine and prove its compiler gives the same answers as the source program.
+            You’ll predict results, challenge claims and write proofs that Lean checks.
           </p>
-          <p>
-            Week 1 does not build the machine. It builds the reflexes the machine&apos;s proofs will spend: predict a type, read a
-            compiler error as a failed spec, rewrite an equation, and kill a false universal with one counterexample. Each later
-            week puts those reflexes to work on a larger piece of the same machine.
-          </p>
+          <div className="actions">
+            {course.weeks[0] && (
+              <a className="button" href={hrefFor({ name: 'week', weekNumber: course.weeks[0].weekNumber })}>
+                Start Week {course.weeks[0].weekNumber}
+              </a>
+            )}
+          </div>
         </div>
-        <aside className="machine" aria-label="MiniVM, the machine this course builds">
-          <p className="eyebrow">The machine</p>
-          <ol>
-            <li>
-              <span>operand stack</span>
-              <small>Week 3</small>
-            </li>
-            <li>
-              <span>call frame</span>
-              <small>Week 4</small>
-            </li>
-            <li>
-              <span>bytecode</span>
-              <small>Weeks 4–5</small>
-            </li>
-            <li>
-              <span>compiler pass</span>
-              <small>Week 6</small>
-            </li>
-          </ol>
-          <p>One story. The weeks that are not interactive yet stay on the map as placeholders.</p>
+        <aside className="machine">
+          <h2>New to formal proofs?</h2>
+          <p>If you can trace a function, you can start here. Try a prediction before reading the choices.</p>
+          <p>When notation gets in the way, open the decoder above or the Plain-English Explainer beside a question.</p>
+          <p>Already comfortable with proofs? Start with the placement or jump straight into a lesson.</p>
         </aside>
       </section>
       {looseErrors.length > 0 ? (
@@ -115,14 +98,6 @@ export function HomePage({ course, progress }: HomePageProps) {
         </div>
       ) : null}
       <ol className="week-list">{cards}</ol>
-      {course.weeks.map((week) => (
-        <section key={week.id} className="home-map">
-          <h2>
-            Week {week.weekNumber} · {week.title}
-          </h2>
-          <SkillMap subskills={week.subskills} evidence={progress.evidence} />
-        </section>
-      ))}
     </>
   )
 }

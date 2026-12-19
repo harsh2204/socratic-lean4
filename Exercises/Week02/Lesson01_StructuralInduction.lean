@@ -1,6 +1,9 @@
 import Init
 
 /-!
+Quick read — cases separates the possible shapes. induction also lets you rely on
+the claim for smaller parts. IH stands for induction hypothesis.
+
 # Week 2 · Lesson 01 — Structural Induction
 
 MiniVM's stack is a `List`, and its literals are `Nat`.

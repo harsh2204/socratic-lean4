@@ -1,4 +1,7 @@
 /-
+Quick read — % gives the remainder. A wrapped index names a slot, while the count
+tells you how many slots are live. Which one can equal the capacity?
+
 EXERCISE. Prove every `sorry`. Leave the definitions and the `#guard` tests alone.
 This file imports only the Lean prelude and `Std`, so it also runs unchanged at
 https://live.lean-lang.org .
@@ -6,8 +9,8 @@ https://live.lean-lang.org .
 Lesson 02 — A bounded ring stack
 MiniVM's operand stack has a fixed capacity. We store it in a ring: `cell` is
 the slot array (a function out of `Fin n`), `top` is the next free index, and
-`count` is how many cells are live. Both indices are `Fin`, so they wrap, and
-`count` cannot exceed `n`.
+`count` is how many cells are live. The wrap functions use remainder to cycle
+`top`. The type of `count` prevents it from exceeding `n`.
 
 Push writes at `top` and advances it modulo `n`. Pop retreats `top` and reads
 that slot. Dead slots may still hold an old word; the abstract stack is the

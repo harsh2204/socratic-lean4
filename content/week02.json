@@ -3,7 +3,7 @@
   "id": "week02",
   "title": "Induction, Equational Reasoning & Automation",
   "subtitle": "Scaling proofs to recursive structures and constant-folding soundness",
-  "storyArc": "Week 2 of Building & Verifying MiniVM. Week 1 fixed the functional core: pattern matching, Curry-Howard, and one-step rewrites with rfl, rw, and calc. The stack is a list and the expression language is a tree, so those one-step rewrites stop at the first recursive call. This chapter inducts on Nat and List, discovers why an accumulator makes the induction hypothesis too weak, and learns when simp, omega, decide, and grind can discharge the algebra. The payoff is a proof that constant-folding MiniVM expressions preserves eval, a peephole that turns var i + var i into var i * 2, and a counterexample that kills an optimization which agrees on 2 * 2 and fails on 3 * 3.",
+  "storyArc": "Follow recursive calls, choose a tactic for the remaining arithmetic and prove that simplifying an expression preserves its value.",
   "estimatedHours": "4–6 hours",
   "subskills": [
     {
@@ -35,7 +35,7 @@
       "prompt": "Does rfl prove 0 + n = n when n is a variable?",
       "codeSnippet": "example (n : Nat) : 0 + n = n := by rfl",
       "options": [
-        "No. Nat.add recurses on its second argument, so only n + 0 reduces. 0 + n needs induction on n.",
+        "No. Nat.add inspects its second argument. Use induction or a lemma like Nat.zero_add.",
         "Yes. Addition is defined to return the right argument whenever the left one is zero.",
         "Yes. rfl closes every equality between Nats.",
         "No. 0 + n = n is not a proposition, so it has no proof."
@@ -62,8 +62,8 @@
       "id": "w2-diag-3",
       "subskillId": "w2-automation",
       "difficulty": "medium",
-      "prompt": "Which goal is a job for decide, rather than omega or an induction?",
-      "codeSnippet": "stackSum [1, 2, 3] = 6\n∀ n, n + 0 = n\n∀ a b, a ≤ a + b",
+      "prompt": "Which of these goals can decide prove directly by computation?",
+      "codeSnippet": "-- Compare these goals\n-- stackSum [1, 2, 3] = 6\n-- ∀ n : Nat, n + 0 = n\n-- ∀ a b : Nat, a ≤ a + b",
       "options": [
         "stackSum [1, 2, 3] = 6, because the goal is closed and decidable, so it computes.",
         "∀ n, n + 0 = n, because decide inducts on n automatically.",
@@ -83,10 +83,10 @@
         "left = val 1 and right = var 0, in an environment that sends 0 to 7. The pass returns 7; the original expression returns 8.",
         "left = val 0 and right = var 0. Dropping zero changes the value.",
         "left = var 0 and right = var 1. Two variables must be constant-folded.",
-        "left = val 2 and right = val 2. The pass returns val 2, but only because 2 + 2 overflows."
+        "left = val 0 and right = val 2. Returning 2 changes the value of 0 + 2."
       ],
       "correctIndex": 0,
-      "explanation": "Dropping a left zero is sound, because 0 + v = v. Dropping val 1 throws away a real addend: eval of var 0 is 7, and eval of val 1 + var 0 is 8. Two variables are not a val-left case, so they go through the sound fold. val 2 + val 2 is not what this bug returns when the left side is val: it returns the right val 2, and 2 ≠ 4, which is another counterexample, but it does not overflow. The tested witness is val 1 beside var 0."
+      "explanation": "A left zero contributes nothing. A left 1 changes the sum, so returning the right operand drops a real contribution. Two variables take the other branch."
     }
   ],
   "lessons": [
@@ -97,15 +97,15 @@
       "subskillIds": ["w2-structural-induction"],
       "exercisePath": "Exercises/Week02/Lesson01_StructuralInduction.lean",
       "solutionPath": "Solutions/Week02/Lesson01_StructuralInduction.lean",
-      "summary": "The base case and the step case of an induction are the branches of the recursive function. You induct on the argument that function recurses on: the right argument of Nat.add, the left argument of List.append and of stackSum.",
+      "summary": "Follow the recursive calls of addition and list operations.",
       "socraticPrompts": [
         {
           "id": "w2-l1-p1",
           "type": "predict",
           "prompt": "You are about to prove 0 + n = n. Which case, if any, is closed by rfl with no hypothesis?",
-          "codeSnippet": "theorem zero_add (n : Nat) : 0 + n = n := by\n  induction n with\n  | zero => ?_\n  | succ n inductionHypothesis => ?_",
+          "codeSnippet": "theorem zero_add (n : Nat) : 0 + n = n := by\n  induction n with\n  | zero => sorry\n  | succ n inductionHypothesis => sorry",
           "options": [
-            "Only the zero case. The successor case is 0 + (n + 1) = (0 + n) + 1, which needs the hypothesis.",
+            "Only zero. The successor case reduces to (0 + n) + 1 = n + 1 and still needs the smaller equality.",
             "Both cases. Addition by zero is a definitional identity on either side.",
             "Only the successor case. The zero case is 0 + 0 = 0, which is not definitional.",
             "Neither. rfl cannot see Nat at all."
@@ -113,15 +113,16 @@
           "correctIndex": 0,
           "devilsAdvocate": "If the zero case is rfl, why write an induction at all instead of rfl on the whole goal?",
           "wrongHint": "Reduce 0 + 0 and 0 + (n + 1) separately. One of them is the base equation of Nat.add. The other still has a 0 on the left of a smaller sum.",
-          "explanation": "0 + 0 reduces to 0, so that case is rfl. 0 + (n + 1) reduces only to (0 + n) + 1. The hypothesis rewrites the smaller sum, which is why the theorem needs induction even though the base case is definitional."
+          "explanation": "0 + 0 reduces to 0, so that case is rfl. 0 + (n + 1) reduces only to (0 + n) + 1. The hypothesis rewrites the smaller sum, which is why the theorem needs induction even though the base case is definitional.",
+          "subskillId": "w2-structural-induction"
         },
         {
           "id": "w2-l1-p2",
           "type": "explain-why",
-          "prompt": "stackSum (xs ++ ys) recurses on xs, because ++ and stackSum both match on their left list. Why is an induction on ys the wrong induction?",
+          "prompt": "Why is xs the natural choice for induction when proving stackSum (xs ++ ys) = stackSum xs + stackSum ys?",
           "codeSnippet": "def stackSum : List Nat → Nat\n  | [] => 0\n  | x :: xs => x + stackSum xs",
           "options": [
-            "The cons step would have to look through ys, which the function never pattern-matches. The hypothesis would not match the recursive call.",
+            "Append inspects xs. Splitting ys leaves xs ++ ys stuck when xs is unknown.",
             "ys is not a List, so induction is rejected.",
             "Induction on ys proves the goal, but only for infinite lists.",
             "stackSum is not recursive, so either induction is a detour."
@@ -129,7 +130,8 @@
           "correctIndex": 0,
           "devilsAdvocate": "List induction is available on every list. If the tactic is legal on ys, how can it be the wrong induction?",
           "wrongHint": "Write the cons case for an induction on ys and compare it with the equation stackSum (x :: tail) = x + stackSum tail. Which of those expressions appears in the goal?",
-          "explanation": "A legal induction can still have a hypothesis about a recursive call the function does not make. ++ and stackSum expose the head of the left list. Inducting there makes the cons goal identical to the cons equation, plus add_assoc."
+          "explanation": "A legal induction can still have a hypothesis about a recursive call the function does not make. ++ and stackSum expose the head of the left list. Inducting there makes the cons goal identical to the cons equation, plus add_assoc.",
+          "subskillId": "w2-structural-induction"
         },
         {
           "id": "w2-l1-p3",
@@ -145,27 +147,28 @@
           "correctIndex": 0,
           "devilsAdvocate": "n + 0 reduces. Why doesn't n + 1 + m reduce to n + m + 1 the same way?",
           "wrongHint": "Nat.add recurses on the right. (a + b) + 1 reduces. (a + 1) + b does not, because the successor is no longer the argument being recursed on.",
-          "explanation": "Adding one on the right is the computation rule. Adding one on the left is a theorem, succ_add, proved by a second induction. The length proof is the cons equation plus that slide."
+          "explanation": "Adding one on the right is the computation rule. Adding one on the left is a theorem, succ_add, proved by a second induction. The length proof is the cons equation plus that slide.",
+          "subskillId": "w2-structural-induction"
         }
       ],
       "hints": [
         {
           "level": 1,
-          "text": "For each theorem, name the function that gets stuck and circle the argument it pattern-matches. That argument is the one under induction. The other arguments stay as parameters."
+          "text": "Which argument must be known before the function can take a step?"
         },
         {
           "level": 2,
-          "text": "Nat goals: induct on the right-hand variable and rewrite with Nat.add_succ. List goals: induct on the left list and rewrite with List.cons_append or List.length_cons. stackSum_append in the cons case is add_assoc applied to the hypothesis."
+          "text": "Try the empty list or zero. What equation remains in the other branch?"
         },
         {
           "level": 3,
-          "text": "succ_add inducts on m; after Nat.add_succ and the hypothesis, rfl finishes. length_append's cons case is List.cons_append, both length_cons rewrites, the hypothesis, then ← succ_add. stackSum_append's nil case is zero_add; its cons case is the hypothesis and add_assoc."
+          "text": "Expand just one cons. Find the expression about the tail that matches the induction hypothesis before rearranging the additions."
         }
       ],
       "spacedReview": [
         {
           "id": "w2-l1-sr1",
-          "fromSubskillId": "w1-functional-core",
+          "fromSubskillId": "w1.types",
           "prompt": "Week 1: a function on a list is defined by its branches. What does the :: branch of stackSum say, before any proof?",
           "options": [
             "stackSum (x :: xs) = x + stackSum xs. The proof of a law about stackSum has to follow that same split.",
@@ -178,10 +181,10 @@
         },
         {
           "id": "w2-l1-sr2",
-          "fromSubskillId": "w1-equational-reasoning",
-          "prompt": "Week 1: rfl, rw, and calc are one-step equational tools. Which of them closes 0 + 0 = 0, and which of them cannot close 0 + n = n on its own?",
+          "fromSubskillId": "w1.eq",
+          "prompt": "Compare 0 + 0 = 0 and 0 + n = n. What can rfl do alone, and where could a named lemma help?",
           "options": [
-            "rfl closes 0 + 0 = 0. None of the three closes 0 + n = n for a variable n, because there is no equation to rewrite with until induction supplies one.",
+            "rfl closes the concrete case. The variable case can use rw [Nat.zero_add].",
             "calc closes both, because calc inducts.",
             "rw closes 0 + n = n with no lemma, because rw guesses Nat.zero_add.",
             "rfl closes both. Variables reduce."
@@ -189,7 +192,26 @@
           "correctIndex": 0,
           "explanation": "rfl is definitional equality. rw uses a lemma you already have. calc chains those steps. None of them invents the inductive argument; they are what you use inside the cases."
         }
-      ]
+      ],
+      "explainer": {
+        "intuition": "Structural induction follows the way data is built. Handle the smallest input. Then assume the claim for each smaller part and show how to extend it.",
+        "analogy": "Imagine reviewing a recursive sum. If the call on the tail meets its contract, what must the line that adds the head do?",
+        "trap": "A case split reveals the shape of the input. Only induction also gives you the result for its smaller parts.",
+        "decoder": [
+          {
+            "term": "induction",
+            "meaning": "Split by constructor and get an induction hypothesis (IH) for each recursive part."
+          },
+          {
+            "term": "succ",
+            "meaning": "The successor of n is n + 1."
+          },
+          {
+            "term": "++",
+            "meaning": "Append two lists. Lean computes by inspecting the first list."
+          }
+        ]
+      }
     },
     {
       "id": "w2-l2",
@@ -198,7 +220,7 @@
       "subskillIds": ["w2-generalize-ih"],
       "exercisePath": "Exercises/Week02/Lesson02_GeneralizingIH.lean",
       "solutionPath": "Solutions/Week02/Lesson02_GeneralizingIH.lean",
-      "summary": "Tail recursion stores extra data in an accumulator and passes a new accumulator to the recursive call. The induction hypothesis has to quantify over that accumulator. induction xs generalizing acc is that quantification. append_assoc does not need it, because its extra arguments do not change.",
+      "summary": "Prove the contract of a helper whose running total changes.",
       "socraticPrompts": [
         {
           "id": "w2-l2-p1",
@@ -214,13 +236,14 @@
           "correctIndex": 0,
           "devilsAdvocate": "Could you prove a second lemma, revAux_spec_cons, instead of generalizing? What would that lemma have to quantify over to be any easier?",
           "wrongHint": "Compare the accumulator in the hypothesis with the accumulator in the recursive call. If they are different terms, the hypothesis does not match.",
-          "explanation": "generalizing acc changes the hypothesis to ∀ acc, revAux acc xs = naiveReverse xs ++ acc. Then inductionHypothesis (x :: acc) is exactly the recursive call. A helper lemma would have to quantify over the accumulator too; that is the same strengthening, written as a separate statement."
+          "explanation": "generalizing acc changes the hypothesis to ∀ acc, revAux acc xs = naiveReverse xs ++ acc. Then inductionHypothesis (x :: acc) is exactly the recursive call. A helper lemma would have to quantify over the accumulator too; that is the same strengthening, written as a separate statement.",
+          "subskillId": "w2-generalize-ih"
         },
         {
           "id": "w2-l2-p2",
           "type": "explain-why",
           "prompt": "append_assoc is proved by induction on xs with ys and zs fixed. Why is that hypothesis strong enough, when revAux's is not?",
-          "codeSnippet": "theorem append_assoc (xs ys zs : List α) :\n    (xs ++ ys) ++ zs = xs ++ (ys ++ zs)",
+          "codeSnippet": "theorem append_assoc (xs ys zs : List α) :\n    (xs ++ ys) ++ zs = xs ++ (ys ++ zs) := by\n  sorry",
           "options": [
             "The recursive call is append_assoc on the tail of xs with the same ys and zs. Nothing the hypothesis mentions has changed.",
             "append_assoc is definitional, so the induction is decorative.",
@@ -230,7 +253,8 @@
           "correctIndex": 0,
           "devilsAdvocate": "Suppose the recursive clause were (x :: xs) ++ ys = xs ++ (x :: ys). Would the same induction still go through?",
           "wrongHint": "Look only at the arguments of the recursive call. If every parameter other than the inducted one is passed unchanged, the hypothesis matches.",
-          "explanation": "Strength is about the recursive call, not about how many arguments a function has. append passes ys and zs through unchanged. revAux replaces acc by x :: acc. The changed binder is the one that must be generalized."
+          "explanation": "Strength is about the recursive call, not about how many arguments a function has. append passes ys and zs through unchanged. revAux replaces acc by x :: acc. The changed binder is the one that must be generalized.",
+          "subskillId": "w2-generalize-ih"
         },
         {
           "id": "w2-l2-p3",
@@ -246,27 +270,28 @@
           "correctIndex": 0,
           "devilsAdvocate": "If add_assoc were false, would generalizing still be the right induction, or would the specification itself be the bug?",
           "wrongHint": "The recursive call is sumAux (acc + x) xs. Read the hypothesis as a function of the accumulator and pick the accumulator that call actually uses.",
-          "explanation": "generalizing gives you every accumulator, and you still have to choose the right one. The call uses acc + x. That yields (acc + x) + stackSum xs, and the specification asks for acc + (x + stackSum xs). Associativity is the only remaining step, and it is true."
+          "explanation": "generalizing gives you every accumulator, and you still have to choose the right one. The call uses acc + x. That yields (acc + x) + stackSum xs, and the specification asks for acc + (x + stackSum xs). Associativity is the only remaining step, and it is true.",
+          "subskillId": "w2-generalize-ih"
         }
       ],
       "hints": [
         {
           "level": 1,
-          "text": "Mark the argument that gets smaller (the list) and the argument that gets rewritten (the accumulator). Induct on the one that gets smaller. Generalize the one that the recursive call rewrites."
+          "text": "Which argument shrinks, and which one changes value?"
         },
         {
           "level": 2,
-          "text": "revAux_spec is induction xs generalizing acc. In the cons case, apply the hypothesis to x :: acc, then turn x :: acc into [x] ++ acc and use append_assoc. sumAux_spec applies the hypothesis to acc + x and finishes with Nat.add_assoc."
+          "text": "Compare the accumulator in the recursive call with the one in your IH."
         },
         {
           "level": 3,
-          "text": "Nil for revAux is List.nil_append. The cons rewrite is revAux, naiveReverse, inductionHypothesis (x :: acc), then the rfl fact x :: acc = [x] ++ acc, then ← append_assoc. reverseTR_eq is revAux_spec followed by append_nil. sumAux nil is Nat.add_zero."
+          "text": "State the tail result for every accumulator. Instantiate it at the updated value, then compare the grouping on both sides."
         }
       ],
       "spacedReview": [
         {
           "id": "w2-l2-sr1",
-          "fromSubskillId": "w1-equational-reasoning",
+          "fromSubskillId": "w1.eq",
           "prompt": "Week 1: rw rewrites by an equality you already have. After generalizing, the hypothesis is a function from an accumulator to an equality. What is the Week 1 move that uses it?",
           "options": [
             "Apply it to the new accumulator, then rw by the resulting equality. The hypothesis is a lemma with an extra argument.",
@@ -279,7 +304,7 @@
         },
         {
           "id": "w2-l2-sr2",
-          "fromSubskillId": "w1-curry-howard",
+          "fromSubskillId": "w1.curry",
           "prompt": "Week 1: a proof of ∀ a, P a is a function. What is the Curry-Howard reading of induction xs generalizing acc?",
           "options": [
             "The cons branch receives a function from every possible acc to a proof about that acc, not a single proof about the acc you started with.",
@@ -288,9 +313,28 @@
             "∀ and → are different sorts, so a hypothesis cannot be applied."
           ],
           "correctIndex": 0,
-          "explanation": "The too-weak hypothesis is one proof, at one accumulator. The strong hypothesis is a function. The recursive call is the argument you apply that function to. That is the same reading of ∀ you used for specifications in Week 1."
+          "explanation": "The too-weak hypothesis is one proof, at one accumulator. The strong hypothesis is a function. The updated accumulator is the argument you apply that function to. That is the same reading of ∀ you used for specifications in Week 1."
         }
-      ]
+      ],
+      "explainer": {
+        "intuition": "A recursive helper may change a second input while shrinking the first. Prove the smaller case for any value of that changing input.",
+        "analogy": "Keep a loop variable free. A contract that works only with the initial running total cannot justify the next iteration once the total changes.",
+        "trap": "generalize names an expression. To keep an accumulator free during induction, use generalizing or move it back into the goal with revert.",
+        "decoder": [
+          {
+            "term": "generalizing acc",
+            "meaning": "In induction xs generalizing acc, the IH works for every accumulator."
+          },
+          {
+            "term": "revert acc",
+            "meaning": "Move acc and facts that depend on it back into the goal as inputs."
+          },
+          {
+            "term": "generalize",
+            "meaning": "Replace an expression by a fresh variable. Use generalize h : expression = x to keep the link."
+          }
+        ]
+      }
     },
     {
       "id": "w2-l3",
@@ -299,7 +343,7 @@
       "subskillIds": ["w2-automation"],
       "exercisePath": "Exercises/Week02/Lesson03_AutomationTactics.lean",
       "solutionPath": "Solutions/Week02/Lesson03_AutomationTactics.lean",
-      "summary": "Automation is a set of aimed tools, not a single button. simp rewrites with the simp set. omega solves linear Nat arithmetic and will not unfold your definitions. decide computes a closed decidable goal. grind mixes hypotheses, congruence, and arithmetic, and only sees the definitions you pass it. simp introduces propext; omega and grind also use Classical.choice and Quot.sound.",
+      "summary": "Choose between computation, rewriting and arithmetic for each goal.",
       "socraticPrompts": [
         {
           "id": "w2-l3-p1",
@@ -307,15 +351,16 @@
           "prompt": "stackSum_append, List.append_nil, and Nat.add_zero are simp lemmas. What does simp do to stackSum (xs ++ [])?",
           "codeSnippet": "theorem sum_append_nil (xs : List Nat) :\n    stackSum (xs ++ []) = stackSum xs := by simp",
           "options": [
-            "It rewrites the append to stackSum xs + stackSum [], then the empty sum to 0, then n + 0 to n.",
+            "It can rewrite xs ++ [] to xs inside stackSum, leaving identical sides.",
             "It inducts on xs, because simp always tries induction first.",
             "It fails, because simp refuses library lemmas.",
             "It rewrites the goal to xs = [], which is the simp normal form of every list."
           ],
           "correctIndex": 0,
           "devilsAdvocate": "If simp can prove this, why did Lesson 01 ask for an induction at all?",
-          "wrongHint": "simp does not invent stackSum_append. Someone proved that lemma by induction and then tagged it. Ask which tagged lemmas mention ++, [], and + 0.",
-          "explanation": "The induction did not disappear. It is inside stackSum_append. simp is the replay of lemmas you already trust. Tagging Nat.add_comm as well would make simp loop, which is why commutativity stays out of the simp set."
+          "wrongHint": "Which list identity applies to the argument before you even inspect stackSum?",
+          "explanation": "List.append_nil already simplifies the argument. This works for any function of that list. Proving the general append law for sums is a separate induction.",
+          "subskillId": "w2-automation"
         },
         {
           "id": "w2-l3-p2",
@@ -323,7 +368,7 @@
           "prompt": "A proof script says simp for double (n + m) = double m + double n. simp unfolds nothing and stops. What was the wrong assumption?",
           "codeSnippet": "def double (n : Nat) : Nat := n + n",
           "options": [
-            "simp only unfolds definitions it was given or that are simp lemmas. double is neither, and the remaining sum is commutative, which simp will not reorder.",
+            "The default simp rules do not expose double here. After unfolding it, the goal still needs arithmetic.",
             "simp cannot see Nat. The goal has to be stated with Int.",
             "double is already simp-normal, so the goal is false.",
             "The goal needs decide. Every quantified Nat equality is decidable."
@@ -331,46 +376,48 @@
           "correctIndex": 0,
           "devilsAdvocate": "grind [double] also closes this. If two tactics work, what did you still have to tell the tactic that simp refused to guess?",
           "wrongHint": "Try to reduce double (n + m) by hand. Until the name double is unfolded, omega is looking at an opaque function, not at a sum.",
-          "explanation": "unfold double exposes (n + m) + (n + m) = (m + m) + (n + n). That is linear arithmetic with commutativity, so omega finishes it. grind needs the same information, passed as grind [double]. decide cannot instantiate n and m."
+          "explanation": "unfold double exposes (n + m) + (n + m) = (m + m) + (n + n). That is linear arithmetic with commutativity, so omega finishes it. grind needs the same information, passed as grind [double]. decide cannot instantiate n and m.",
+          "subskillId": "w2-automation"
         },
         {
           "id": "w2-l3-p3",
           "type": "explain-why",
-          "prompt": "Why does the lesson refuse to mark Nat.add_comm as @[simp], even though the lemma is true?",
-          "codeSnippet": "attribute [simp] Nat.add_comm",
+          "prompt": "Why avoid adding Nat.add_comm to the global simp set for this exercise?",
+          "codeSnippet": "-- Compare a local rewrite with a global attribute\nexample (a b : Nat) : a + b = b + a := by\n  rw [Nat.add_comm]",
           "options": [
-            "simp would rewrite a + b to b + a and then back, forever. A true lemma can still be a bad rewrite rule.",
+            "It can reorder additions across unrelated proofs. Prefer a local rule when you need a particular order.",
             "Nat.add_comm is false for zero, so the attribute is rejected.",
             "simp ignores attributes on Nat lemmas.",
             "The attribute is fine. simp detects the cycle and applies the lemma once."
           ],
           "correctIndex": 0,
-          "devilsAdvocate": "omega uses commutativity freely. Why is the same fact safe there and unsafe as a simp lemma?",
-          "wrongHint": "A simp lemma is applied because its left side matches, not because the tactic checked that the goal got simpler. What is the left side of a + b = b + a, and what does one rewrite produce?",
-          "explanation": "simp is directed rewriting. add_comm points both ways, so the directive never bottoms out. omega decides a theory of linear arithmetic instead of rewriting with a single equation, so commutativity is part of the decision procedure rather than a loop."
+          "devilsAdvocate": "If simp can order the terms consistently, does that guarantee it picks the order your next lemma expects?",
+          "wrongHint": "What happens to other proofs if their sums are reordered automatically?",
+          "explanation": "Lean uses ordered rewriting for permutations like commutativity, so it avoids endlessly swapping the same pair. Use rw for a specific swap or omega for linear arithmetic.",
+          "subskillId": "w2-automation"
         }
       ],
       "hints": [
         {
           "level": 1,
-          "text": "Sort each sorry by the shape of the goal. A concrete numeral computation is decide. A quantified linear fact about + and ≤ is omega. A goal that mentions double is stuck until double is unfolded or passed in brackets. A stackSum goal whose lemmas are already tagged is simp."
+          "text": "Which goals can compute without knowing any variables?"
         },
         {
           "level": 2,
-          "text": "sum_three is simp. shuffle and le_add_right are omega. from_hyp is grind, because the hypothesis is the whole reason the sides match. double_add is unfold double, then omega. grind_double is grind [double]."
+          "text": "For symbolic sums, separate list rewrites from linear arithmetic."
         },
         {
           "level": 3,
-          "text": "Do not unfold double inside from_hyp; there is no double there, and grind already rewrites a + b past b + a using the hypothesis. Do not pass Nat.add_comm to simp. After unfold double, the goal is (n + m) + (n + m) = (m + m) + (n + n), which omega closes."
+          "text": "Look for a hidden addition inside double. For from_hyp, identify the local equality that connects c to the sum."
         }
       ],
       "spacedReview": [
         {
           "id": "w2-l3-sr1",
-          "fromSubskillId": "w1-equational-reasoning",
+          "fromSubskillId": "w1.eq",
           "prompt": "Week 1: rw uses one lemma you name. How is simp different from rw [stackSum_append]?",
           "options": [
-            "simp fires every applicable @[simp] lemma, including ones you did not name, and repeats until none apply. rw fires the lemma you wrote, once, unless you say otherwise.",
+            "simp repeats applicable simplifications. rw [stackSum_append] requests a specific rewrite.",
             "They are the same tactic. simp is the Week 1 spelling of rw.",
             "rw inducts and simp does not. simp is only for numerals.",
             "simp proves the lemma it rewrites with. rw requires the lemma to already exist."
@@ -380,7 +427,7 @@
         },
         {
           "id": "w2-l3-sr2",
-          "fromSubskillId": "w1-functional-core",
+          "fromSubskillId": "w1.types",
           "prompt": "Week 1: a definition by pattern matching computes on constructors. Why does decide prove stackSum [1, 2, 3] = 6 but not ∀ xs, stackSum (xs ++ []) = stackSum xs?",
           "options": [
             "The first goal is built from constructors, so the Week 1 computation runs to a boolean. The second quantifies over every list, and there is no constructor to match on yet.",
@@ -389,9 +436,36 @@
             "stackSum does not compute on cons cells. Only rfl does."
           ],
           "correctIndex": 0,
-          "explanation": "decide is Week 1 evaluation, packaged as a proof, and it needs a concrete term. A quantifier is a statement about arbitrary data. That is an induction or a simp replay of an induction, not a computation."
+          "explanation": "The equality on a concrete list has a decision procedure that computes. A universal claim over lists needs a general argument, such as rewriting by a previously proved append law."
         }
-      ]
+      ],
+      "explainer": {
+        "intuition": "Choose automation by the work left to do. Is it computation, rewriting, arithmetic, or a combination of facts already in scope?",
+        "analogy": "Like a formatter, a simplifier follows rules. Like a constraint solver, an arithmetic tactic can combine several bounds to infer a new one.",
+        "trap": "A helper named double may hide the addition you want a solver to see. Which definition should you expose first?",
+        "decoder": [
+          {
+            "term": "simp",
+            "meaning": "Repeatedly rewrite with simplification rules and any extra facts you supply."
+          },
+          {
+            "term": "omega",
+            "meaning": "Solve linear arithmetic over Nat or Int, including inequalities."
+          },
+          {
+            "term": "grind",
+            "meaning": "Combine facts, equality reasoning and arithmetic. Supply relevant definitions in brackets."
+          },
+          {
+            "term": "decide",
+            "meaning": "Compute a decision procedure to prove a decidable claim, such as 2 < 5."
+          },
+          {
+            "term": "unfold",
+            "meaning": "Replace a named definition with its body."
+          }
+        ]
+      }
     },
     {
       "id": "w2-l4",
@@ -400,13 +474,13 @@
       "subskillIds": ["w2-ast-soundness"],
       "exercisePath": "Exercises/Week02/Lesson04_ConstantFolding.lean",
       "solutionPath": "Solutions/Week02/Lesson04_ConstantFolding.lean",
-      "summary": "eval is the meaning of a MiniVM expression. constFold rebuilds the tree and collapses an operation only when both operands are values. foldAdd_sound and foldMul_sound are case splits whose goals are rfl. constFold_sound is induction plus those lemmas. Algebraic laws such as e + 0 = e are true even though this pass does not implement them. dropLeftLiteral deletes every left literal, and val 1 beside var 0 is a counterexample.",
+      "summary": "Check what a compiler can safely compute before it knows the variables.",
       "socraticPrompts": [
         {
           "id": "w2-l4-p1",
           "type": "predict",
           "prompt": "What is constFold (add (var 0) (val 0)), and does that answer threaten constFold_sound?",
-          "codeSnippet": "#guard constFold (.add (.var 0) (.val 0)) = .add (.var 0) (.val 0)",
+          "codeSnippet": "#eval constFold (.add (.var 0) (.val 0))",
           "options": [
             "The tree is unchanged, because one side is a variable. Soundness still holds: eval of an unchanged tree is eval of the original tree. The pass is not required to delete + 0.",
             "The tree becomes var 0. Otherwise eval (e + 0) = eval e would be false.",
@@ -416,7 +490,8 @@
           "correctIndex": 0,
           "devilsAdvocate": "You can prove eval (add e (val 0)) = eval e. If the pass leaves the add in place, isn't the pass incorrect?",
           "wrongHint": "Separate two claims. One is about eval of two trees. The other is about whether constFold rewrites every pair of trees that happen to have the same eval.",
-          "explanation": "Soundness is eval (constFold e) = eval e for every e. It is not 'constFold performs every meaning-preserving rewrite.' Leaving e + 0 alone preserves meaning. Deleting it would too. This pass only does the rewrite whose implementation is the val/val branch."
+          "explanation": "Soundness is eval (constFold e) = eval e for every e. It is not 'constFold performs every meaning-preserving rewrite.' Leaving e + 0 alone preserves meaning. Deleting it would too. This pass only does the rewrite whose implementation is the val/val branch.",
+          "subskillId": "w2-ast-soundness"
         },
         {
           "id": "w2-l4-p2",
@@ -432,7 +507,8 @@
           "correctIndex": 0,
           "devilsAdvocate": "constFold does recurse. Why can't foldAdd_sound be the whole soundness proof by itself?",
           "wrongHint": "Look at the arguments of the recursive call in constFold. They are constFold of the children, not the children. Which lemma talks about those results?",
-          "explanation": "foldAdd_sound talks about whatever trees it is given, already folded or not. constFold_sound is the induction that says the children were folded correctly. Composing them is one rewrite: fold the children, apply foldAdd_sound, apply the two hypotheses, unfold eval on the original add."
+          "explanation": "foldAdd_sound talks about whatever trees it is given, already folded or not. constFold_sound is the induction that says the children were folded correctly. Composing them is one rewrite: fold the children, apply foldAdd_sound, apply the two hypotheses, unfold eval on the original add.",
+          "subskillId": "w2-ast-soundness"
         },
         {
           "id": "w2-l4-p3",
@@ -448,27 +524,28 @@
           "correctIndex": 0,
           "devilsAdvocate": "If n = 0 is not a counterexample, why is the pattern .val _ still a bug rather than a harmless over-approximation?",
           "wrongHint": "Compute 0 + 7 and 1 + 7. The pass returns 7 in both cases. The original expression returns those two different sums.",
-          "explanation": "The bug is the wildcard on the literal: it deletes every left value, and the algebra only justifies deleting zero. A single pair of numerals, 7 ≠ 8, is enough to refute the universal claim. That is decide's job after the two sides reduce."
+          "explanation": "The bug is the wildcard on the literal: it deletes every left value, and the algebra only justifies deleting zero. A single pair of numerals, 7 ≠ 8, is enough to refute the universal claim. That is decide's job after the two sides reduce.",
+          "subskillId": "w2-ast-soundness"
         }
       ],
       "hints": [
         {
           "level": 1,
-          "text": "Copy the shape of foldAdd_sound for foldMul_sound: match the left expression, and when it is a val, match the right one. Every leaf of that match is rfl. The algebraic laws are two eval unfolds plus one Nat lemma."
+          "text": "Does this helper inspect the children or recurse into them?"
         },
         {
           "level": 2,
-          "text": "constFold_sound inducts on the expression. val and var are rfl. The add case rewrites by constFold, foldAdd_sound, both hypotheses, and eval. The mul case is the same with foldMul_sound. eval_zero_add uses Nat.zero_add. eval_mul_one uses Nat.mul_one. eval_mul_zero uses Nat.mul_zero. eval_add_comm uses Nat.add_comm. eval_add_assoc uses Nat.add_assoc."
+          "text": "Split on the two outer constructors for foldMul. Which pair actually folds?"
         },
         {
           "level": 3,
-          "text": "For the counterexample, reduce the broken side to 7 and the original side to 8 with two rfl facts, rewrite both, and close 7 ≠ 8 by decide. Do not try to prove the broken pass sound by adding a side condition you were not given."
+          "text": "In the recursive proof, first relate the helper’s result to its inputs. Then use the two child hypotheses. Test a nonzero literal against the broken helper."
         }
       ],
       "spacedReview": [
         {
           "id": "w2-l4-sr1",
-          "fromSubskillId": "w1-domain-specs",
+          "fromSubskillId": "w1.specs",
           "prompt": "Week 1: a domain spec is a proposition that says what a function means, not how its code branches. Which proposition is the spec of constFold?",
           "options": [
             "∀ env expression, eval env (constFold expression) = eval env expression.",
@@ -481,7 +558,7 @@
         },
         {
           "id": "w2-l4-sr2",
-          "fromSubskillId": "w1-equational-reasoning",
+          "fromSubskillId": "w1.eq",
           "prompt": "Week 1: rw and rfl move along equalities. In the val/val branch of foldAdd, why is the goal rfl rather than a call to Nat.add_comm?",
           "codeSnippet": "eval env (.val (m + n)) = eval env (.val m) + eval env (.val n)",
           "options": [
@@ -493,7 +570,26 @@
           "correctIndex": 0,
           "explanation": "eval of a val is the numeral, and eval of an add is the sum of the evals. After those reductions both sides are the same term m + n. Week 1's rfl is the whole branch. Commutativity would be a different theorem, about add left right versus add right left."
         }
-      ]
+      ],
+      "explainer": {
+        "intuition": "An abstract syntax tree (AST) stores code as nested operations and leaves. Constant folding computes parts whose inputs are known before the program runs.",
+        "analogy": "A build tool can replace 3 * 4 with 12 inside a larger expression. How would you check that it still behaves the same for every runtime variable?",
+        "trap": "Preserving the answer and finding every possible optimization are different promises. An unchanged subtree can be perfectly safe.",
+        "decoder": [
+          {
+            "term": "eval",
+            "meaning": "Compute the value of a tree using the supplied variable values."
+          },
+          {
+            "term": "Env",
+            "meaning": "An environment tells the evaluator what each variable means."
+          },
+          {
+            "term": "induction expression",
+            "meaning": "Get one smaller correctness result for each child of the expression."
+          }
+        ]
+      }
     },
     {
       "id": "w2-l5",
@@ -507,13 +603,13 @@
       ],
       "exercisePath": "Exercises/Week02/Assessment02.lean",
       "solutionPath": "Solutions/Week02/Assessment02.lean",
-      "summary": "The assessment puts the week on one expression language. add_self is an induction. arith_bound is omega. evalAcc_spec generalizes the accumulator of a tail-recursive evaluator. peepholeAdd rewrites var i + var i into var i * 2 and otherwise constant-folds; optimize_sound is induction over that pass. badMulToAdd agrees on 2 * 2 and fails on 3 * 3, so agreement on one input is not soundness.",
+      "summary": "Audit a rewrite that replaces repeated variables with multiplication.",
       "socraticPrompts": [
         {
           "id": "w2-l5-p1",
           "type": "explain-why",
           "prompt": "add_self and arith_bound are both facts about n + n. Why does the assessment ask for an induction in one and omega in the other?",
-          "codeSnippet": "theorem add_self (n : Nat) : n + n = n * 2\ntheorem arith_bound (n : Nat) : n ≤ n + n",
+          "codeSnippet": "theorem add_self (n : Nat) : n + n = n * 2 := by\n  sorry\n\ntheorem arith_bound (n : Nat) : n ≤ n + n := by\n  sorry",
           "options": [
             "n * 2 is multiplication by a constant, and the point of add_self is to see the successor case. n ≤ n + n is linear arithmetic, which omega decides, using Classical.choice, propext, and Quot.sound.",
             "omega cannot prove inequalities, so arith_bound is the induction and add_self is omega.",
@@ -523,7 +619,8 @@
           "correctIndex": 0,
           "devilsAdvocate": "omega also proves n + n = n * 2. If you close add_self that way, which part of the week's induction practice did you skip, and which axioms did you take on?",
           "wrongHint": "Look at the successor case of n * 2 before choosing a tactic. Nat.succ_mul rewrites (n + 1) * 2 into n * 2 + 2. That is a computation step, not a linear-arithmetic search.",
-          "explanation": "Both proofs are valid mathematics. The assessment splits them so the induction and the decision procedure each have a goal they own. The omega proof is classical. The induction is not. Knowing which one you built is part of reading the proof afterward."
+          "explanation": "Both proofs are valid mathematics. The assessment splits them so the induction and the decision procedure each have a goal they own. The omega proof is classical. The induction is not. Knowing which one you built is part of reading the proof afterward.",
+          "subskillId": "w2-structural-induction"
         },
         {
           "id": "w2-l5-p2",
@@ -539,7 +636,8 @@
           "correctIndex": 0,
           "devilsAdvocate": "sumEvals is itself defined with +, not with an accumulator. Why isn't sumEvals the thing you induct on, instead of the list?",
           "wrongHint": "Write the accumulator of the recursive call on paper. If it is not a variable the hypothesis already has, the hypothesis cannot be applied until it quantifies over that position.",
-          "explanation": "This is the Lesson 02 pattern on expressions instead of Nats. generalizing acc, instantiate at acc + eval env e, and the gap between (acc + v) + sumEvals rest and acc + (v + sumEvals rest) is Nat.add_assoc."
+          "explanation": "This is the Lesson 02 pattern on expressions instead of Nats. generalizing acc, instantiate at acc + eval env e, and the gap between (acc + v) + sumEvals rest and acc + (v + sumEvals rest) is Nat.add_assoc.",
+          "subskillId": "w2-generalize-ih"
         },
         {
           "id": "w2-l5-p3",
@@ -555,7 +653,8 @@
           "correctIndex": 0,
           "devilsAdvocate": "If the environment maps var 1 and var 2 to the same number, the else branch does not fire the peephole, but the values are equal. Is that a missed optimization or a soundness bug?",
           "wrongHint": "Soundness compares eval of the rewritten tree with eval of the original tree. It does not require the pass to notice every pair of variables that happen to hold the same number.",
-          "explanation": "The else branch returns the same add it was given, so eval agrees by unfolding. The then branch returns a product by 2, and add_self is why that product equals the sum. Missing a semantic duplicate is incompleteness, the same distinction as leaving e + 0 unfolded in Lesson 04. ite_eq_left and ite_eq_right select the branch from the decidable equality."
+          "explanation": "The else branch returns the same add it was given, so eval agrees by unfolding. The then branch returns a product by 2, and add_self is why that product equals the sum. Missing a semantic duplicate is incompleteness, the same distinction as leaving e + 0 unfolded in Lesson 04. ite_eq_left and ite_eq_right select the branch from the decidable equality.",
+          "subskillId": "w2-automation"
         },
         {
           "id": "w2-l5-p4",
@@ -571,27 +670,28 @@
           "correctIndex": 0,
           "devilsAdvocate": "Suppose every test in the suite uses the numeral 2. What would the suite report, and what would it have failed to test?",
           "wrongHint": "Compute 2 + 2, 2 * 2, 3 + 3, and 3 * 3. The bug is invisible on exactly one of those pairs. A universal quantifier fails as soon as one pair disagrees.",
-          "explanation": "2 + 2 and 2 * 2 are the same number, so this particular bug wears a disguise on that input. 3 * 3 is 9 and 3 + 3 is 6. The proof is two reductions and decide on 6 ≠ 9. A green test on the disguise is not a proof of ∀ e, eval (badMulToAdd e) = eval e."
+          "explanation": "2 + 2 and 2 * 2 are the same number, so this particular bug wears a disguise on that input. 3 * 3 is 9 and 3 + 3 is 6. The proof is two reductions and decide on 6 ≠ 9. A green test on the disguise is not a proof of ∀ e, eval (badMulToAdd e) = eval e.",
+          "subskillId": "w2-ast-soundness"
         }
       ],
       "hints": [
         {
           "level": 1,
-          "text": "Do the theorems in order. add_self is needed inside the equal-index branch of peepholeAdd_sound, and peepholeAdd_sound is needed inside optimize_sound. evalAcc_spec does not depend on the expression optimizer. The counterexample does not depend on either proof."
+          "text": "What must be true of the two indices before the shortcut is safe?"
         },
         {
           "level": 2,
-          "text": "add_self inducts on n. The successor rewrite is Nat.succ_mul, then ← hypothesis, then Nat.succ_add and Nat.add_succ. arith_bound is omega. evalAcc_spec is induction on the list generalizing acc, hypothesis at acc + eval env expression, then Nat.add_assoc. The counterexample reduces to 6 ≠ 9."
+          "text": "Separate the local variable rule from the traversal of the whole tree."
         },
         {
           "level": 3,
-          "text": "peepholeAdd_sound matches the left expression and then the right. In the var/var branch, by_cases on the indices. ite_eq_left plus repeat rw [eval], the equality, and add_self handles the true case. ite_eq_right plus repeat rw [eval] handles the false case. Every other constructor pair is rw [peepholeAdd, foldAdd_sound]. optimize_sound inducts and rewrites by peepholeAdd_sound or foldMul_sound, the two hypotheses, and eval."
+          "text": "Use the arithmetic fact on the value read from the environment. In the accumulator proof, write down the updated argument before using the IH."
         }
       ],
       "spacedReview": [
         {
           "id": "w2-l5-sr1",
-          "fromSubskillId": "w1-curry-howard",
+          "fromSubskillId": "w1.curry",
           "prompt": "Week 1: sorry is an incomplete proof term, and a finished proof is a term of the specification. What does a green #guard on optimize (.add (.var 1) (.var 1)) fail to be?",
           "options": [
             "It is a computation on one tree, not a term of ∀ env expression, eval env (optimize expression) = eval env expression.",
@@ -604,7 +704,7 @@
         },
         {
           "id": "w2-l5-sr2",
-          "fromSubskillId": "w1-domain-specs",
+          "fromSubskillId": "w1.specs",
           "prompt": "Week 1: you wrote specs before proving them. Which of these is a spec of badMulToAdd, and which is a test?",
           "options": [
             "The spec is ∀ env e, eval env (badMulToAdd e) = eval env e. The guard on 2 * 2 is a test, and the test passing does not discharge the spec.",
@@ -614,8 +714,36 @@
           ],
           "correctIndex": 0,
           "explanation": "A specification can be false. Proving it is then impossible, and the way you show it is false is a counterexample: one environment and one expression where the equality fails. That is the spec doing its job. The accidental agreement on 2 * 2 is a test that missed the failing input."
+        },
+        {
+          "id": "w2-l5-recall-23",
+          "fromSubskillId": "w2-automation",
+          "prompt": "Which tactic fits a linear inequality involving unknown natural numbers?",
+          "options": [
+            "omega",
+            "decide on a sample input",
+            "rfl on any inequality"
+          ],
+          "correctIndex": 0,
+          "explanation": "omega reasons about linear bounds even when the variables have no concrete values."
         }
-      ]
+      ],
+      "explainer": {
+        "intuition": "A peephole rule replaces a small pattern. Find the condition that makes the replacement valid, then check what happens when it fails.",
+        "analogy": "A compiler might replace two reads of the same immutable variable with one read and a multiply. What justifies treating the reads as equal?",
+        "trap": "A test where addition and multiplication happen to agree can hide a broken operator. Vary the operands independently.",
+        "decoder": [
+          {
+            "term": "by_cases",
+            "meaning": "Split on whether a claim holds. Each branch gets the corresponding fact."
+          },
+          {
+            "term": "if_pos",
+            "meaning": "Rewrite an if to its first branch given a proof of the condition. if_neg selects the other branch."
+          }
+        ]
+      }
     }
-  ]
+  ],
+  "plainEnglish": "How would you test lists of every length? Check the empty list, then show that adding one item preserves the guarantee. The same idea works for trees of code."
 }

@@ -1,4 +1,8 @@
 /-!
+Quick read — Think of env as a stack of local bindings. var 0 reads the newest.
+Check the returned stack and the restored environment alongside the computed
+value.
+
 # Week 6 · Lesson 5 — MiniVM Capstone (exercise)
 
 Replace each `sorry`. The definitions are complete, and the `#guard`

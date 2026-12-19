@@ -1,13 +1,17 @@
 import Init
 
 /-!
+Quick read — Read simp as repeated cleanup, omega as linear arithmetic, decide as
+computation and grind as combining facts. What work remains after one unfold?
+
 # Week 2 · Lesson 03 — `simp`, `omega`, `decide`, `grind`
 
 Induction writes the recursive argument. Automation discharges the algebra
 once that argument is in scope — if you aim it.
 
 * `simp` rewrites with lemmas tagged `@[simp]`, and with the ones you pass.
-  Tagging `Nat.add_comm` as `@[simp]` makes `simp` diverge. Commutativity is not a simp job.
+  For commutativity, `simp` orders terms to avoid flipping them back and forth.
+  Use `rw` to choose a particular swap.
 * `omega` solves linear `Nat` arithmetic, including inequalities.
   It does not unfold your definitions.
 * `decide` computes a closed decidable goal (`2 + 3 = 5`). It does not prove `∀ n, …`.
@@ -83,14 +87,14 @@ theorem from_hyp (a b c : Nat) (sumBound : a + b = c) : b + a = c := by
   sorry
 
 /-
-`simp` leaves this goal looking like `(n + m) + (n + m) = (m + m) + (n + n)`
+`simp [double]` leaves this goal looking like `(n + m) + (n + m) = (m + m) + (n + n)`
 and then stops. `omega` cannot see `double`. Which unfold makes the goal linear?
 -/
 theorem double_add (n m : Nat) : double (n + m) = double m + double n := by
   sorry
 
 /-
-`h` mentions `double`, and `grind` does not unfold `double` by default.
+`doubleBound` mentions `double`, and `grind` does not unfold `double` by default.
 What do you put in the brackets?
 -/
 theorem grind_double (n m : Nat) (doubleBound : double n = m) : n + n = m := by

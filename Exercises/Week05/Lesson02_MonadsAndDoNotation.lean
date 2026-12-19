@@ -6,6 +6,9 @@ set_option experimental.vcgen true
 open Std.WP
 
 /-!
+Quick read — A monad specifies how steps fit together. In do, ← reads a result. ⦃
+P ⦄ c ⦃ Q ⦄ says what running c from a state satisfying P must deliver.
+
 # Week 5, Lesson 2 — Monads and `do` notation
 
 MiniVM helpers fail in different ways. `Option` means "no value". `Except`

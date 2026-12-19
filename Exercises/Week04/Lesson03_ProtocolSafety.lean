@@ -1,4 +1,7 @@
 /-!
+Quick read — PStep s t means one legal move from s to t. Mutual exclusion means at
+most one participant is inside. Which flag should match the owner?
+
 # Week 4, Lesson 3 — Protocol safety
 
 MiniVM's guest and its device driver share one MMIO register, `devReg`.

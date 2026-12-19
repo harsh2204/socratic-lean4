@@ -6,6 +6,10 @@ set_option experimental.vcgen true
 open Std.WP
 
 /-!
+Quick read — EStateM returns a state on both success and error. In the final
+braces the second clause describes failure. Which earlier changes are still
+visible?
+
 # Week 5, Lesson 4 — A verified bytecode loop
 
 `exec` is the functional specification of MiniVM: it folds one instruction at a

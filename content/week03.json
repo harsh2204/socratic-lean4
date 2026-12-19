@@ -3,7 +3,7 @@
   "id": "week03",
   "title": "Verified Data Structures",
   "subtitle": "Intrinsic vs. extrinsic invariants, BSTs, bounded stacks, and Std maps",
-  "storyArc": "Week 3 of Building & Verifying MiniVM. Week 2 fixed what expressions mean: an AST plus laws about evaluation. A running machine also needs storage. This week you build the structures the interpreter will lean on — a bounded operand stack, a binary search tree for ordered lookup, and register and symbol tables — and you prove the invariants those structures are not allowed to break. You compare an invariant that lives in the type (Fin, Subtype) with one you prove afterwards, catch a tree that only looks ordered, and use Std.HashMap and Std.TreeMap as the maps behind MiniVM's register file and symbol table.",
+  "storyArc": "Build a bounded stack, a search tree and two maps. Combine their guarantees in a single machine state.",
   "estimatedHours": "5–7 hours",
   "subskills": [
     {
@@ -112,8 +112,8 @@
       "id": "w3-diag-6",
       "subskillId": "w3-compose-invariants",
       "difficulty": "hard",
-      "prompt": "codeSize is 8. Which call typechecks even though it breaks the symbol-address invariant?",
-      "codeSnippet": "def sneak (t : Std.TreeMap String Nat) : Std.TreeMap String Nat :=\n  t.insert \"main\" 100",
+      "prompt": "codeSize is 8. What happens when the following function inserts an out-of-range address?",
+      "codeSnippet": "import Std.Data.TreeMap\n\ndef sneak (t : Std.TreeMap String Nat) : Std.TreeMap String Nat :=\n  t.insert \"main\" 100",
       "options": [
         "It is rejected, because TreeMap keys must be smaller than codeSize",
         "It typechecks; the address bound is not part of the map type",
@@ -132,7 +132,7 @@
       "subskillIds": ["w3-intrinsic-extrinsic"],
       "exercisePath": "Exercises/Week03/Lesson01_IntrinsicVsExtrinsic.lean",
       "solutionPath": "Solutions/Week03/Lesson01_IntrinsicVsExtrinsic.lean",
-      "summary": "MiniVM's operand stack must stay within capacity. An extrinsic stack is a List plus a theorem you can state too weakly. An intrinsic stack is a Subtype, and a program counter is a Fin, so out-of-range values cannot be built. Fin n and { k // k < n } convert both ways.",
+      "summary": "Decide where a stack or index should carry its bounds.",
       "socraticPrompts": [
         {
           "id": "w3-l1-q1",
@@ -146,9 +146,10 @@
             "some (s.head, s.tail)"
           ],
           "correctIndex": 1,
-          "devilsAdvocate": "If the round-trip is just rfl, was there anything to prove? The list equation is definitional. The capacity theorem is the part that can be dropped, which is why the next question matters.",
+          "devilsAdvocate": "If the round-trip is just rfl, was there anything to prove?",
           "wrongHint": "Ignore capacity for a moment. ePush is cons, and ePop peels one cons. What is left of the original list?",
-          "explanation": "ePush s x is x :: s, and ePop of a cons is some of the head and the tail. The equation is definitional; no arithmetic is involved."
+          "explanation": "ePush s x is x :: s, and ePop of a cons is some of the head and the tail. The equation is definitional; no arithmetic is involved.",
+          "subskillId": "w3-intrinsic-extrinsic"
         },
         {
           "id": "w3-l1-q2",
@@ -162,9 +163,10 @@
             "A list cannot store Word, so the function is partial"
           ],
           "correctIndex": 1,
-          "devilsAdvocate": "Could you fix it by deleting the hypothesis, since it is unused? Deleting it makes the bug worse: then every call typechecks, including the overflowing ones. The fix is a stricter hypothesis, or a type that cannot hold the long list.",
+          "devilsAdvocate": "Could you fix it by deleting the hypothesis, since it is unused?",
           "wrongHint": "Plug in a stack whose length is already cap. The hypothesis still holds. What is the length after cons?",
-          "explanation": "≤ cap is true when length = cap. One cons makes length = cap + 1, and nothing in the type forbids returning that list. The #guard on [0, 0] with cap 2 shows length 3."
+          "explanation": "≤ cap is true when length = cap. One cons makes length = cap + 1, and nothing in the type forbids returning that list. The #guard on [0, 0] with cap 2 shows length 3.",
+          "subskillId": "w3-intrinsic-extrinsic"
         },
         {
           "id": "w3-l1-q3",
@@ -178,15 +180,16 @@
             "Because conversion allocates a new Nat and loses the old one"
           ],
           "correctIndex": 0,
-          "devilsAdvocate": "If they store the same data, why not use only one? Fin is the index you pass to an array; Subtype is the general way to attach any predicate, including xs.length ≤ cap. The conversions say the two packages of k < n carry the same information.",
+          "devilsAdvocate": "If they store the same data, why not use only one?",
           "wrongHint": "Compare the fields. Both have a Nat and a proof it is < n. Ask whether Lean treats those as one type or two.",
-          "explanation": "Fin is its own structure. InRange is a Subtype. Neither is definitionally the other, but Fin.ext and Subtype.ext rebuild each from the shared value."
+          "explanation": "Fin is its own structure. InRange is a Subtype. Neither is definitionally the other, but Fin.ext and Subtype.ext rebuild each from the shared value.",
+          "subskillId": "w3-intrinsic-extrinsic"
         },
         {
           "id": "w3-l1-q4",
           "type": "counterexample",
           "prompt": "Which concrete call shows loosePush breaking a capacity of 2?",
-          "codeSnippet": "#guard (loosePush 2 [0, 0] 7 (by decide)).length == 3",
+          "codeSnippet": "def loosePush (cap : Nat) (s : List Nat) (x : Nat) (_h : s.length ≤ cap) :=\n  x :: s",
           "options": [
             "loosePush 2 [] 7, because the empty list has no room",
             "loosePush 2 [0, 0] 7, whose result has length 3",
@@ -194,29 +197,30 @@
             "There is no such call; ≤ cap already rules it out"
           ],
           "correctIndex": 1,
-          "devilsAdvocate": "Is a single #guard a proof? It is one witness that the specification is wrong. loosePush_escapes is the general fact: whenever the input length equals cap, the output length is not ≤ cap.",
+          "devilsAdvocate": "Is a single #guard a proof?",
           "wrongHint": "A counterexample has to satisfy the hypothesis and violate the bound you wanted. Which of these inputs is already at capacity?",
-          "explanation": "[0, 0] has length 2, so length ≤ 2 holds, and cons yields length 3."
+          "explanation": "[0, 0] has length 2, so length ≤ 2 holds, and cons yields length 3.",
+          "subskillId": "w3-intrinsic-extrinsic"
         }
       ],
       "hints": [
         {
           "level": 1,
-          "text": "Separate the two claims. The list round-trip does not mention cap. The capacity claim is an inequality about length."
+          "text": "Does the input type rule out a full stack?"
         },
         {
           "level": 2,
-          "text": "After simp [ePush], the extrinsic bound is s.length + 1 ≤ cap from a hypothesis s.length < cap. That is an omega goal. tryPush_full is the same idea in the other direction: length = cap contradicts length < cap."
+          "text": "Trace the length before and after cons. Which inequality gives room for one more?"
         },
         {
           "level": 3,
-          "text": "pop_tryPush is simp [tryPush, tryPop, h]. step_halt needs an explicit ¬ (pc.val + 1 < n) before simp, because the halt hypothesis is an equality, not the negation the if expects. of_to is Fin.ext plus rfl; to_of is Subtype.ext plus rfl."
+          "text": "In the successful push branch, unpack the returned list and its bound. Which part does pop actually read?"
         }
       ],
       "spacedReview": [
         {
           "id": "w3-l1-sr1",
-          "fromSubskillId": "w1-equality-rewriting",
+          "fromSubskillId": "w1.eq",
           "prompt": "In Week 1 you rewrote with an equality hypothesis. ePop_ePush is proved by rfl. When is rfl enough?",
           "options": [
             "When both sides are already the same term after unfolding definitions",
@@ -229,8 +233,8 @@
         },
         {
           "id": "w3-l1-sr2",
-          "fromSubskillId": "w2-ast-eval-laws",
-          "prompt": "Week 2's eval (Add a b) = eval a + eval b is a law beside the AST, not a field of the AST. Which Week 3 object has that same shape?",
+          "fromSubskillId": "w2-ast-soundness",
+          "prompt": "Week 2’s eval env (.add a b) = eval env a + eval env b is a law beside the AST, not a field of the AST. Which Week 3 object has that same shape?",
           "options": [
             "The extrinsic theorem ePush_within, stated beside a bare list",
             "A Fin n, which stores the bound in the value",
@@ -240,7 +244,30 @@
           "correctIndex": 0,
           "explanation": "An extrinsic invariant is a theorem about data that does not contain the proof. That is the same arrangement as an eval law beside an expression tree. Fin and Subtype move the proof into the value."
         }
-      ]
+      ],
+      "explainer": {
+        "intuition": "A dependent type can mention a value such as a buffer size. Intrinsic verification puts the rule inside the type. Extrinsic verification keeps ordinary data and proves the rule separately.",
+        "analogy": "Compare taking a prevalidated index for this buffer with taking a number and separately showing each use is safe.",
+        "trap": "Being within capacity before a push and having space for another word are different conditions. Test the last slot.",
+        "decoder": [
+          {
+            "term": "Fin n",
+            "meaning": "A natural number below n, with evidence of that bound."
+          },
+          {
+            "term": "Subtype",
+            "meaning": "{ x // P x } packages a value x with a proof of P x."
+          },
+          {
+            "term": "⟨x, h⟩",
+            "meaning": "Build a value from its fields. For a subtype, x is the data and h is the evidence."
+          },
+          {
+            "term": "≤",
+            "meaning": "Less than or equal. The boundary itself is allowed."
+          }
+        ]
+      }
     },
     {
       "id": "w3-l2",
@@ -249,29 +276,25 @@
       "subskillIds": ["w3-bounded-ring", "w3-intrinsic-extrinsic"],
       "exercisePath": "Exercises/Week03/Lesson02_BoundedRingBuffer.lean",
       "solutionPath": "Solutions/Week03/Lesson02_BoundedRingBuffer.lean",
-      "summary": "The operand stack lives in a ring of n slots. top and the wrap functions are Fin n, so the index cannot leave the array. count is Fin (n + 1), so the size cannot exceed n. Push then pop returns the value and restores top and count; only the abandoned slot may still hold the word you wrote.",
+      "summary": "Trace a push and a pop across the end of a buffer.",
       "socraticPrompts": [
         {
           "id": "w3-l2-q1",
           "type": "predict",
-          "prompt": "Capacity 3, top = 2. After one push, what is top?",
-          "codeSnippet": "#guard (wrapSucc (⟨2, by decide⟩ : Fin 3)).val == 0",
-          "options": [
-            "3",
-            "0",
-            "1",
-            "2"
-          ],
+          "prompt": "Capacity 3, top = 2 and count = 2. What is top after a successful push?",
+          "codeSnippet": "#eval (wrapSucc (⟨2, by decide⟩ : Fin 3)).val",
+          "options": ["3", "0", "1", "2"],
           "correctIndex": 1,
-          "devilsAdvocate": "If the index wraps, have you lost the value that used to sit at slot 0? Only if that slot was still live. Push is allowed only when count < n, so the next free slot is not in the live window.",
+          "devilsAdvocate": "Does advancing the index to slot 0 also write to slot 0?",
           "wrongHint": "Compute (2 + 1) % 3 by hand. The result has to be a legal Fin 3.",
-          "explanation": "2 + 1 = 3, and 3 % 3 = 0. Three pushes from an empty stack of capacity 3 bring top back to 0 and make count = 3, so the next push? is none."
+          "explanation": "2 + 1 = 3, and 3 % 3 = 0. Three pushes from an empty stack of capacity 3 bring top back to 0 and make count = 3, so the next push? is none.",
+          "subskillId": "w3-bounded-ring"
         },
         {
           "id": "w3-l2-q2",
           "type": "predict",
           "prompt": "Push x on a non-full stack, then pop. Which pieces match the old stack?",
-          "codeSnippet": "theorem pop_push {n : Nat} (s : RingStack n) (x : Nat) (h : s.count.val < n) :\n    (pop (push s x h) (push_count_pos s x h)).fst = x ∧\n      (pop (push s x h) (push_count_pos s x h)).snd.top = s.top ∧\n      (pop (push s x h) (push_count_pos s x h)).snd.count.val = s.count.val ∧\n      (∀ i, i ≠ s.top →\n        (pop (push s x h) (push_count_pos s x h)).snd.cell i = s.cell i)",
+          "codeSnippet": "theorem pop_push {n : Nat} (s : RingStack n) (x : Nat) (h : s.count.val < n) :\n    (pop (push s x h) (push_count_pos s x h)).fst = x ∧\n      (pop (push s x h) (push_count_pos s x h)).snd.top = s.top ∧\n      (pop (push s x h) (push_count_pos s x h)).snd.count.val = s.count.val ∧\n      (∀ i, i ≠ s.top →\n        (pop (push s x h) (push_count_pos s x h)).snd.cell i = s.cell i) := by\n  sorry",
           "options": [
             "The whole RingStack, including every cell",
             "The popped value, top, count, and every cell except the slot that was written",
@@ -279,9 +302,10 @@
             "Nothing, because wrap-around is not invertible"
           ],
           "correctIndex": 1,
-          "devilsAdvocate": "If one cell can differ, is the round-trip too weak to use? The VM only reads the live window. The slot you wrote is free again after pop, so a stale word there is not part of the abstract stack.",
+          "devilsAdvocate": "If one cell can differ, is the round-trip too weak to use?",
           "wrongHint": "Pop does not clear the cell it reads. Which index did push overwrite, and is that index still top after the pop?",
-          "explanation": "wrapPred ∘ wrapSucc is the identity, so pop reads the cell push just wrote and puts top back. count goes up by one and then down by one. The written slot still holds x, and every other slot was copied unchanged."
+          "explanation": "wrapPred ∘ wrapSucc is the identity, so pop reads the cell push just wrote and puts top back. count goes up by one and then down by one. The written slot still holds x, and every other slot was copied unchanged.",
+          "subskillId": "w3-bounded-ring"
         },
         {
           "id": "w3-l2-q3",
@@ -295,30 +319,31 @@
             "Because the empty stack is illegal"
           ],
           "correctIndex": 0,
-          "devilsAdvocate": "Then why not use a bare Nat and a theorem count ≤ n? You can. Fin (n + 1) makes count_le a one-line consequence of isLt, via grind, instead of an invariant you have to thread through every push.",
+          "devilsAdvocate": "Then why not use a bare Nat and a theorem count ≤ n?",
           "wrongHint": "List the legal sizes: 0, 1, ..., n. How many numbers is that, and what is the largest Fin n can hold?",
-          "explanation": "Fin n holds 0, ..., n - 1. A full buffer has n elements, so the count needs one more inhabitant. Fin (n + 1) holds exactly 0 through n."
+          "explanation": "Fin n holds 0, ..., n - 1. A full buffer has n elements, so the count needs one more inhabitant. Fin (n + 1) holds exactly 0 through n.",
+          "subskillId": "w3-bounded-ring"
         }
       ],
       "hints": [
         {
           "level": 1,
-          "text": "Split wrapPred_wrapSucc on whether i.val + 1 < n. One branch does not wrap. The other is the slot n - 1, and the successor is 0."
+          "text": "Which slot is written, and which slot is read back?"
         },
         {
           "level": 2,
-          "text": "Fin.ext turns the goal into an equality of Nats. Nat.mod_eq_of_lt removes a modulus when you already know the value is small. Nat.add_mul_mod_self_left removes a whole extra multiple of n. omega closes the linear side conditions."
+          "text": "Split the index argument into the last slot and every earlier slot."
         },
         {
           "level": 3,
-          "text": "In the wrapping branch, rewrite i.val + 1 to n, use Nat.mod_self, then replace i.val with n - 1. count_le is grind on s.count.isLt, which says count.val < n + 1. pop_push reuses wrapPred_wrapSucc for the value and for top; the count equation is rfl after simp only [pop, push]."
+          "text": "Compare the numeric indices with Fin.ext. For the round trip, check count and untouched cells separately from the overwritten cell."
         }
       ],
       "spacedReview": [
         {
           "id": "w3-l2-sr1",
-          "fromSubskillId": "w1-nat-induction",
-          "prompt": "Week 1's successor case was 'assume it for n, prove it for n + 1'. What is the analogous split for a ring index?",
+          "fromSubskillId": "w3-intrinsic-extrinsic",
+          "prompt": "A Fin n index carries a bound. What two cases must you consider when advancing a slot?",
           "options": [
             "Whether adding 1 stays below the modulus, or lands on the modulus and wraps",
             "Whether the stack is a list or an array",
@@ -326,7 +351,7 @@
             "There is no split; modulo is one algebraic step"
           ],
           "correctIndex": 0,
-          "explanation": "The successor on Fin n is still 'add one', but the modulus folds the case n back to 0. The proof is a case split on that fold, which is the ring's version of the successor step."
+          "explanation": "Since the old value is below n, adding one either stays below n or reaches n exactly. The latter wraps to zero."
         },
         {
           "id": "w3-l2-sr2",
@@ -339,9 +364,28 @@
             "Because RingStack is not an inductive type, so no theorem about it can be proved"
           ],
           "correctIndex": 0,
-          "explanation": "Structural induction is for a property of every tree or every expression. This round-trip is an equation about two functions. You unfold them. The BST lesson is where the Week 2 induction pattern comes back."
+          "explanation": "The push and pop definitions expose the same slot after one step. Index and count laws suffice without a recursive call on a smaller stack."
         }
-      ]
+      ],
+      "explainer": {
+        "intuition": "The next write position circles back to the start of the buffer. Count how many slots are live separately from where the next write goes.",
+        "analogy": "A ring of log slots can contain old bytes after a logical delete. What would a reader using only the live range observe?",
+        "trap": "Comparing every byte after push then pop asks for more than restoring the stack. Identify the one slot a push overwrote.",
+        "decoder": [
+          {
+            "term": "%",
+            "meaning": "Remainder after division. With a positive capacity it wraps a position into range."
+          },
+          {
+            "term": "Fin.ext",
+            "meaning": "Prove two bounded indices equal by comparing their numeric values."
+          },
+          {
+            "term": ".val",
+            "meaning": "Read the data inside a bounded value."
+          }
+        ]
+      }
     },
     {
       "id": "w3-l3",
@@ -350,7 +394,7 @@
       "subskillIds": ["w3-bst"],
       "exercisePath": "Exercises/Week03/Lesson03_VerifiedBST.lean",
       "solutionPath": "Solutions/Week03/Lesson03_VerifiedBST.lean",
-      "summary": "A search tree is ordered when every key in the left subtree is below the node and every key in the right subtree is above it. insert preserves that invariant, and contains finds the key you just inserted. A check that only looks at the immediate children accepts a tree whose search misses a key that is sitting in the tree.",
+      "summary": "Test whether a tree has enough structure for search to skip a branch.",
       "socraticPrompts": [
         {
           "id": "w3-l3-q1",
@@ -364,9 +408,10 @@
             "true only for a leaf"
           ],
           "correctIndex": 0,
-          "devilsAdvocate": "If contains_insert does not need BST, why prove bst_insert at all? Because the next lookup of a different key is only faithful when the tree is ordered. contains_insert says this key is found. It does not say other keys are found.",
+          "devilsAdvocate": "If contains_insert does not need BST, why prove bst_insert at all?",
           "wrongHint": "Follow one key. insert either places it at a leaf, walks toward it, or finds it already at a node. In every branch, contains is looking at that same comparison.",
-          "explanation": "The proof is induction on the tree and the same comparisons insert used. No use is made of AllLT or AllGT. The sample #guards are the ordered case of the same fact."
+          "explanation": "The proof is induction on the tree and the same comparisons insert used. No use is made of AllLT or AllGT. The sample #guards are the ordered case of the same fact.",
+          "subskillId": "w3-bst"
         },
         {
           "id": "w3-l3-q2",
@@ -380,15 +425,16 @@
             "Bool cannot express a strict inequality"
           ],
           "correctIndex": 0,
-          "devilsAdvocate": "Is the local check useless, then? It is implied by the full invariant, so it is a sanity check, not a specification. Shipping it as the specification is the bug.",
+          "devilsAdvocate": "Is the local check useless, then?",
           "wrongHint": "Look two levels down, not one. A node can be greater than its parent and still less than its grandparent, or the other way around.",
-          "explanation": "immediateLT looks at one child key. It does not look at that child's subtrees. A key can cross an ancestor and still pass every local test."
+          "explanation": "immediateLT looks at one child key. It does not look at that child's subtrees. A key can cross an ancestor and still pass every local test.",
+          "subskillId": "w3-bst"
         },
         {
           "id": "w3-l3-q3",
           "type": "counterexample",
           "prompt": "In bad, search for 6. Which way does contains walk at the root, and why is that the wrong way?",
-          "codeSnippet": "def bad : Tree :=\n  .node (.node .leaf 3 (.node .leaf 6 .leaf)) 5 (.node .leaf 7 .leaf)\n#guard contains bad 6 == false\n#guard memTree bad 6 == true",
+          "codeSnippet": "def bad : Tree :=\n  .node (.node .leaf 3 (.node .leaf 6 .leaf)) 5 (.node .leaf 7 .leaf)",
           "options": [
             "It walks right, because 6 > 5, but 6 is stored under the left child",
             "It walks left and stops at 3, because 6 < 3",
@@ -396,9 +442,10 @@
             "It fails because bad is not a legal Tree"
           ],
           "correctIndex": 0,
-          "devilsAdvocate": "Could you fix contains instead of the invariant? A search that ignores order and scans every node would find 6, and it would also throw away the reason you built a BST. The repair is AllLT and AllGT on whole subtrees.",
+          "devilsAdvocate": "Could you fix contains instead of the invariant?",
           "wrongHint": "Compare 6 with the root key 5 before you think about 3 or 7. The first comparison chooses the only subtree contains will see.",
-          "explanation": "6 > 5, so contains goes right and never sees the left subtree, where 6 sits under 3. simp [bad, BST, AllLT] turns BST bad into 6 < 5, which is false."
+          "explanation": "6 > 5, so contains goes right and never sees the left subtree, where 6 sits under 3. simp [bad, BST, AllLT] turns BST bad into 6 < 5, which is false.",
+          "subskillId": "w3-bst"
         },
         {
           "id": "w3-l3-q4",
@@ -412,23 +459,24 @@
             "contains needs AllLT in order to return a Bool"
           ],
           "correctIndex": 0,
-          "devilsAdvocate": "Why not re-check only the new child key, the way LocalOrdered does? Because insert can bury x several levels down. The bound has to survive every recursive call, which is what the inductive lemma says.",
+          "devilsAdvocate": "Why not re-check only the new child key, the way LocalOrdered does?",
           "wrongHint": "Write the BST conjuncts at the node after the left insert. Which one mentions the left subtree and the old key k?",
-          "explanation": "BST at that node requires AllLT k of the left child. The recursive insert changes that child, so you need AllLT k (insert left x), which allLT_insert gives from x < k and the old bound."
+          "explanation": "BST at that node requires AllLT k of the left child. The recursive insert changes that child, so you need AllLT k (insert left x), which allLT_insert gives from x < k and the old bound.",
+          "subskillId": "w3-bst"
         }
       ],
       "hints": [
         {
           "level": 1,
-          "text": "Prove the bound lemmas before bst_insert. AllLT ub (insert t x) needs x < ub and AllLT ub t. The BST proof is then a case split on the same comparisons insert makes."
+          "text": "Which subtree does the first comparison discard?"
         },
         {
           "level": 2,
-          "text": "induction t gives an IH that already mentions x and the bound. Apply it to the subtree's AllLT or AllGT fact; do not pass the inequality as the first argument. In the equal-key branch the tree is unchanged, so the old BST proof is the new one."
+          "text": "Track the ancestor’s bound down the branch where insertion happens."
         },
         {
           "level": 3,
-          "text": "contains_insert on a leaf is ite_eq_right of Nat.lt_irrefl, twice, because both comparisons are x < x. On a node, split insert and then split contains. The branch that agrees with the comparison is the IH. The branch that disagrees is absurd. not_bst_bad is intro h, then simp [bad, BST, AllLT] at h."
+          "text": "Separate preservation of the subtree’s ordering from preservation of its outer bound. Use the hypothesis for the child that changed."
         }
       ],
       "spacedReview": [
@@ -447,8 +495,8 @@
         },
         {
           "id": "w3-l3-sr2",
-          "fromSubskillId": "w1-nat-induction",
-          "prompt": "Week 1's Nat induction has a base and a successor. Which Tree case is the base?",
+          "fromSubskillId": "w2-structural-induction",
+          "prompt": "Week 2 introduced induction on Nat. Which Tree case plays the role of zero?",
           "options": [
             "leaf",
             "The node whose key is 0",
@@ -458,7 +506,26 @@
           "correctIndex": 0,
           "explanation": "leaf is the constructor with no recursive child, the same role as 0. The node case is the successor case: you may assume the claim for the smaller trees."
         }
-      ]
+      ],
+      "explainer": {
+        "intuition": "Binary search skips a whole subtree at each comparison. Every key in the skipped subtree must be on the expected side of the boundary.",
+        "analogy": "Think of a directory sorted into ranges. A record can be sorted within its folder and still be filed in the wrong folder.",
+        "trap": "Finding the key you just inserted only tests the path insertion chose. Could a different key already be unreachable?",
+        "decoder": [
+          {
+            "term": "BST",
+            "meaning": "The binary search tree rule applies at every node and covers all descendants."
+          },
+          {
+            "term": "AllLT",
+            "meaning": "Every key in this subtree is below the supplied upper bound."
+          },
+          {
+            "term": "AllGT",
+            "meaning": "Every key in this subtree is above the supplied lower bound."
+          }
+        ]
+      }
     },
     {
       "id": "w3-l4",
@@ -467,23 +534,19 @@
       "subskillIds": ["w3-std-maps"],
       "exercisePath": "Exercises/Week03/Lesson04_StdMapsAndRegisterFile.lean",
       "solutionPath": "Solutions/Week03/Lesson04_StdMapsAndRegisterFile.lean",
-      "summary": "The register file is a Std.HashMap from register index to word. A missing register reads as 0. The symbol table is a Std.TreeMap from name to address, and a missing name stays none. Both maps satisfy read-after-write and non-interference. Writing a register does not change the symbol table, and binding a symbol does not change the registers.",
+      "summary": "Check the effect of a write on the target and on unrelated keys.",
       "socraticPrompts": [
         {
           "id": "w3-l4-q1",
           "type": "predict",
           "prompt": "Start from the empty register file. Write 0 ↦ 1, then write 0 ↦ 5. What are regRead 0 and regRead 1?",
           "codeSnippet": "def regRead (rf : RegFile) (r : Reg) : Word := (rf[r]?).getD 0\ndef regWrite (rf : RegFile) (r : Reg) (v : Word) : RegFile := rf.insert r v",
-          "options": [
-            "5 and 0",
-            "1 and 0",
-            "5 and 5",
-            "0 and 5"
-          ],
+          "options": ["5 and 0", "1 and 0", "5 and 5", "0 and 5"],
           "correctIndex": 0,
-          "devilsAdvocate": "If the second write replaces the first, how would you keep both values? You would not: one register holds one word. History belongs in a trace, not in the file. reg_overwrite is that fact as a theorem.",
+          "devilsAdvocate": "If the second write replaces the first, how would you keep both values?",
           "wrongHint": "insert on a key that is already present replaces the value. Register 1 was never inserted. What does getD do with none?",
-          "explanation": "The second insert at key 0 wins. Key 1 is absent, and getD turns none into the reset value 0."
+          "explanation": "The second insert at key 0 wins. Key 1 is absent, and getD turns none into the reset value 0.",
+          "subskillId": "w3-std-maps"
         },
         {
           "id": "w3-l4-q2",
@@ -497,9 +560,10 @@
             "Because String and Nat are both Fin"
           ],
           "correctIndex": 0,
-          "devilsAdvocate": "What if someone installs a BEq that returns true for distinct keys? Then the HashMap law is not the law you think. The instances on Nat and String are lawful: == agrees with =, and compare agrees with =. That is the hypothesis the Std lemmas are using.",
+          "devilsAdvocate": "What if someone installs a BEq that returns true for distinct keys?",
           "wrongHint": "You have r ≠ r' in hand. Which lemma turns that into (r == r') = false, and which simp fact turns compare a b = .eq into a = b?",
-          "explanation": "beq_false_of_ne rewrites the HashMap branch. compare_eq_iff_eq, which simp already knows for String and Nat, rewrites the TreeMap branch. Both else-branches are the old map."
+          "explanation": "beq_false_of_ne rewrites the HashMap branch. compare_eq_iff_eq, which simp already knows for String and Nat, rewrites the TreeMap branch. Both else-branches are the old map.",
+          "subskillId": "w3-std-maps"
         },
         {
           "id": "w3-l4-q3",
@@ -513,9 +577,10 @@
             "Nothing; a map rejects unknown keys at the type level too"
           ],
           "correctIndex": 0,
-          "devilsAdvocate": "MiniVM really does want a sparse register file. Is the Fin lesson wasted? No. Use the map where the set of names is open, and use Fin where the set of slots is a fixed window, like the operand stack and the program counter. The assessment puts both in one image.",
+          "devilsAdvocate": "MiniVM really does want a sparse register file. Is the Fin lesson wasted?",
           "wrongHint": "Try to name a register index that HashMap refuses to accept. Then try to name a Fin 4 that is out of range.",
-          "explanation": "HashMap Nat Nat accepts every Nat as a key. Absence is a runtime none, turned into 0 by getD. Fin n has no value n. Those are different guarantees."
+          "explanation": "HashMap Nat Nat accepts every Nat as a key. Absence is a runtime none, turned into 0 by getD. Fin n has no value n. Those are different guarantees.",
+          "subskillId": "w3-std-maps"
         },
         {
           "id": "w3-l4-q4",
@@ -529,29 +594,30 @@
             "There is no difference; both lookups are the same function"
           ],
           "correctIndex": 0,
-          "devilsAdvocate": "Then why not make missing registers none too? The machine model says an untouched register holds the reset word. A symbol that was never bound is a static error, not a jump to address 0. The return type is part of the specification.",
+          "devilsAdvocate": "Then why not make missing registers none too?",
           "wrongHint": "Ask what address 0 means in this VM. demoSyms binds \"main\" to 0. A missing name must not look like that binding.",
-          "explanation": "regRead uses getD 0 because reset memory is zero. symLookup returns the Option raw, so \"missing\" is distinguishable from \"main\" ↦ 0."
+          "explanation": "regRead uses getD 0 because reset memory is zero. symLookup returns the Option raw, so \"missing\" is distinguishable from \"main\" ↦ 0.",
+          "subskillId": "w3-std-maps"
         }
       ],
       "hints": [
         {
           "level": 1,
-          "text": "Read-after-write is the simp lemma the library already proved for the key you just inserted. Non-interference is the same lemma at a key you did not insert."
+          "text": "Are the write and read keys equal?"
         },
         {
           "level": 2,
-          "text": "Unfold regRead and regWrite, or let simp do it. For a different register, pass Std.HashMap.getElem?_insert and beq_false_of_ne h. For the symbol table, rewrite with Std.TreeMap.getElem?_insert and then simp [h]; String's compare agrees with equality."
+          "text": "Look for the lookup-after-insert law for the exact map type you have."
         },
         {
           "level": 3,
-          "text": "reg_read_after_write and sym_read_after_write are simp on the wrappers, because getElem?_insert_self is a simp lemma. writeReg_preserves_syms and bindSym_preserves_regs are rfl: the structure update touches one field. The cross-field facts do not need the map lemmas."
+          "text": "Expand the wrapper and use the inequality between keys to choose the untouched branch. Check what the default does after lookup."
         }
       ],
       "spacedReview": [
         {
           "id": "w3-l4-sr1",
-          "fromSubskillId": "w1-equality-rewriting",
+          "fromSubskillId": "w1.eq",
           "prompt": "Week 1: from h : a = b you rewrote a goal that mentioned a. sym_write_preserves_other starts by rewriting with a library equality. What is that step doing?",
           "options": [
             "Replacing lookup-after-insert with an if that you then simplify using a ≠ b",
@@ -564,7 +630,7 @@
         },
         {
           "id": "w3-l4-sr2",
-          "fromSubskillId": "w2-ast-eval-laws",
+          "fromSubskillId": "w2-ast-soundness",
           "prompt": "Week 2: evaluating one subexpression does not change the value of the other. Which Week 3 theorem is the same shape?",
           "options": [
             "reg_write_preserves_other: writing one register does not change another",
@@ -575,22 +641,47 @@
           "correctIndex": 0,
           "explanation": "Non-interference is a congruence fact. Changing one component leaves the others alone, just as eval of the left child of Add does not rewrite the right child."
         }
-      ]
+      ],
+      "explainer": {
+        "intuition": "A map update has two promises. Reading the written key returns the new value, and reading any different key returns what it did before.",
+        "analogy": "Imagine editing one configuration entry. What test would catch a write that accidentally overwrote a neighbor?",
+        "trap": "A default can hide a missing key. Ask whether zero is a useful default or a valid address that should stay distinct from absence.",
+        "decoder": [
+          {
+            "term": "m[k]?",
+            "meaning": "Look up a key, returning some value or none."
+          },
+          {
+            "term": "getD",
+            "meaning": "Read an optional value or use a specified default."
+          },
+          {
+            "term": "insert",
+            "meaning": "Return a map with a key added or replaced."
+          }
+        ]
+      }
     },
     {
       "id": "w3-l5",
       "number": 5,
       "title": "Assessment: A Well-Formed MiniVM State",
-      "subskillIds": ["w3-compose-invariants", "w3-intrinsic-extrinsic", "w3-bounded-ring", "w3-bst", "w3-std-maps"],
+      "subskillIds": [
+        "w3-compose-invariants",
+        "w3-intrinsic-extrinsic",
+        "w3-bounded-ring",
+        "w3-bst",
+        "w3-std-maps"
+      ],
       "exercisePath": "Exercises/Week03/Assessment03.lean",
       "solutionPath": "Solutions/Week03/Assessment03.lean",
-      "summary": "One image carries an operand stack whose length bound is a Subtype, a program counter in Fin codeSize, an inductive Below invariant on immediates, a HashMap register file, and a TreeMap symbol table whose addresses are in range only because bindSym demands a proof. You prove the stack round-trip, the register laws, and that binding a symbol preserves the address invariant.",
+      "summary": "Keep a stack, program counter and symbol table valid through an update.",
       "socraticPrompts": [
         {
           "id": "w3-l5-q1",
           "type": "spot-the-flaw",
           "prompt": "opCap is 4. loosePush still only assumes length ≤ cap. Which call escapes?",
-          "codeSnippet": "#guard (loosePush opCap [1, 2, 3, 4] 9 (by decide)).length == 5",
+          "codeSnippet": "def loosePush (cap : Nat) (xs : List Nat) (x : Nat) (_h : xs.length ≤ cap) :=\n  x :: xs",
           "options": [
             "loosePush 4 [1, 2, 3, 4] 9, result length 5",
             "loosePush 4 [] 9, result length 5",
@@ -598,15 +689,16 @@
             "No call escapes; the assessment stack is a Subtype, so loosePush is rejected"
           ],
           "correctIndex": 0,
-          "devilsAdvocate": "tryPush on a full stack returns none. Does that make loosePush harmless? loosePush is a different function. It typechecks, and the #guard shows the spec it claims is false. The Subtype stack is the repair, not a proof that every nearby function is safe.",
+          "devilsAdvocate": "tryPush on a full stack returns none. Does that make loosePush harmless?",
           "wrongHint": "Count the four elements already in the list. The hypothesis is ≤, not <. What does one cons do to a list of length 4?",
-          "explanation": "Length 4 satisfies ≤ 4. The result has length 5. tryPush of a real OpStack at capacity is none, which is the intrinsic version of the same edge."
+          "explanation": "Length 4 satisfies ≤ 4. The result has length 5. tryPush of a real OpStack at capacity is none, which is the intrinsic version of the same edge.",
+          "subskillId": "w3-intrinsic-extrinsic"
         },
         {
           "id": "w3-l5-q2",
           "type": "predict",
           "prompt": "pushConst x, then popOp, on a stack that has room. What is the resulting image?",
-          "codeSnippet": "theorem pop_pushConst (m : Image) (x : Word) (h : m.stack.val.length < opCap) :\n    (pushConst m x >>= popOp) = some m",
+          "codeSnippet": "theorem pop_pushConst (m : Image) (x : Word) (h : m.stack.val.length < opCap) :\n    (pushConst m x >>= popOp) = some m := by\n  sorry",
           "options": [
             "some m, the original image",
             "some m with x still on the stack",
@@ -614,9 +706,10 @@
             "some m with the register file cleared"
           ],
           "correctIndex": 0,
-          "devilsAdvocate": "The stack changed in the middle. How can the final image be m? Because pop undoes that one cons, and pushConst does not write regs, syms, or pc. Equality of the image is four fields, not a story about the intermediate state.",
+          "devilsAdvocate": "The stack changed in the middle. How can the final image be m?",
           "wrongHint": "List the fields pushConst updates. Then ask whether popOp puts the stack list back, the way pop_tryPush did in lesson 1.",
-          "explanation": "pushConst only replaces the stack, with x consed on. popOp strips that cons. The other fields were copied through both steps, so the image is m again."
+          "explanation": "pushConst only replaces the stack, with x consed on. popOp strips that cons. The other fields were copied through both steps, so the image is m again.",
+          "subskillId": "w3-compose-invariants"
         },
         {
           "id": "w3-l5-q3",
@@ -630,9 +723,10 @@
             "bindSym needs the proof because String comparison is undecidable"
           ],
           "correctIndex": 0,
-          "devilsAdvocate": "If the else branch is absurd, does the proof still matter at runtime? It is erased. It matters at the call site: sneak-inserting address 100 does not typecheck as bindSym. The Below predicate is the same idea one level down, for immediates on the stack rather than addresses in the table.",
+          "devilsAdvocate": "If the else branch is absurd, does the proof still matter at runtime?",
           "wrongHint": "Ask which operation has a specification the Std type does not already enforce. Registers may hold any word. Code addresses may not.",
-          "explanation": "regWrite's spec is 'the file maps this key to this word', which insert already does. bindSym's spec adds addr < codeSize. Threading addrInRange makes a bad address a type error, and bind_keeps_range says the extrinsic forall survives."
+          "explanation": "regWrite's spec is 'the file maps this key to this word', which insert already does. bindSym's spec adds addr < codeSize. Threading addrInRange makes a bad address a type error, and bind_keeps_range says the extrinsic forall survives.",
+          "subskillId": "w3-compose-invariants"
         },
         {
           "id": "w3-l5-q4",
@@ -646,23 +740,24 @@
             "Popping the empty stack"
           ],
           "correctIndex": 0,
-          "devilsAdvocate": "256 fits in a Nat, and it may fit in the length bound. Is the length check enough? No. opCap and immBound are different invariants. push_fits is the length fact. push_below is the value fact. You need both to build a stack that is short and in range.",
+          "devilsAdvocate": "If the stack still has room, why check the value of the next word?",
           "wrongHint": "immBound is 256, and the inequality is strict. Which of these numbers fails x < 256?",
-          "explanation": "Below.cons demands x < 256. 256 is not below the bound, so the constructor does not apply. 0 and 255 are below it. Popping the empty stack is a different failure, the none branch of tryPop."
+          "explanation": "Below.cons demands x < 256. 256 is not below the bound, so the constructor does not apply. 0 and 255 are below it. Popping the empty stack is a different failure, the none branch of tryPop.",
+          "subskillId": "w3-compose-invariants"
         }
       ],
       "hints": [
         {
           "level": 1,
-          "text": "Sort the goals into three piles before you start: arithmetic about length and Fin, one inductive case of Below, and a map lemma you already used in lesson 4."
+          "text": "Which fields can this operation change?"
         },
         {
           "level": 2,
-          "text": "pop_tryPush, tryPush_full, and the pushConst/popOp image facts are simp on the wrappers plus the length hypothesis, the same pattern as lesson 1. push_below is the cons constructor. pop_below is cases on Below. Register facts reuse reg_read_after_write and reg_write_preserves_other."
+          "text": "Sort the checks into stack size, individual word bounds and symbol addresses."
         },
         {
           "level": 3,
-          "text": "empty_addrs is intro, then simp at the hypothesis, because lookup in ∅ is none. bind_preserves_range rewrites with Std.TreeMap.getElem?_insert and splits: the eq branch is the new address, which you assumed is < codeSize; the other branch is the old table's invariant. bind_keeps_range first simp-reduces bindSym using the range proof, then calls bind_preserves_range. bump_halt builds the negation with omega before simp."
+          "text": "For a nonempty Below list, inspect its proof to recover the tail fact. For a map update, split on whether the key changed."
         }
       ],
       "spacedReview": [
@@ -681,18 +776,58 @@
         },
         {
           "id": "w3-l5-sr2",
-          "fromSubskillId": "w2-ast-eval-laws",
-          "prompt": "Week 2's laws said what one constructor does and what it leaves alone. Which assessment pair is that pair of laws for writeReg?",
+          "fromSubskillId": "w3-std-maps",
+          "prompt": "Recall the map update laws. Which pair describes both the effect of writeReg and a field it leaves alone?",
           "options": [
-            "writeReg_read says the written register changes, and writeReg_preserves_syms says the symbol table does not",
+            "writeReg_read gives the value at the written key. writeReg_preserves_syms keeps the symbol table unchanged.",
             "push_fits and push_below, both about the stack",
             "bump_advance and bump_halt, both about the program counter",
             "empty_addrs alone"
           ],
           "correctIndex": 0,
-          "explanation": "A specification of an update is two theorems: the component you touched, and the components you did not. That is the eval-law shape from Week 2, moved onto the machine image."
+          "explanation": "The written key reads back the supplied value even if it was already there. No symbol binding is affected."
+        },
+        {
+          "id": "w3-l5-recall-32",
+          "fromSubskillId": "w3-bounded-ring",
+          "prompt": "A ring has four slots. How many different live counts can it have?",
+          "options": ["Five", "Four", "Three"],
+          "correctIndex": 0,
+          "explanation": "It can hold zero through four words, including both endpoints."
+        },
+        {
+          "id": "w3-l5-recall-33",
+          "fromSubskillId": "w3-bst",
+          "prompt": "A tree has root 8. Where may a key of 9 appear in a correctly ordered tree?",
+          "options": [
+            "Only in the right subtree",
+            "Anywhere below a key of 7",
+            "In either subtree if it is a leaf"
+          ],
+          "correctIndex": 0,
+          "explanation": "The bound from the root applies to every descendant."
         }
-      ]
+      ],
+      "explainer": {
+        "intuition": "A machine state has several independent rules. A safe update needs to preserve each rule that could be affected.",
+        "analogy": "A database update can satisfy a column’s type and still violate a foreign key. Which part of the machine checks where a label points?",
+        "trap": "A bound on how many words fit says nothing about the size of each word. Try varying just one of those quantities.",
+        "decoder": [
+          {
+            "term": "Below",
+            "meaning": "Evidence that every word in a list is strictly below the limit."
+          },
+          {
+            "term": "{ m with … }",
+            "meaning": "Create a copy of a record with just the named fields updated."
+          },
+          {
+            "term": ">>=",
+            "meaning": "Bind. With Option, pass a successful result to the next operation or stop at none."
+          }
+        ]
+      }
     }
-  ]
+  ],
+  "plainEnglish": "A runtime assertion catches a bad index when that path runs. Could you make an out-of-range index impossible to pass in the first place? Decide which guarantees belong in the API and which need separate proofs."
 }

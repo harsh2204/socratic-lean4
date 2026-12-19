@@ -89,7 +89,7 @@ You do not need `rw`. Nothing has to be rewritten.
 
 ### Hint 3
 
-`rfl` is the whole proof.
+Look for the tactic whose name abbreviates reflexivity.
 
 ## exactDemo
 
@@ -117,7 +117,7 @@ Applying `hpq` to `hp` builds a term of type `q`. The goal is `q`.
 
 ### Hint 3
 
-`exact hpq hp`.
+Hand the result of applying the implication to its input directly to the goal.
 
 ## andSwap
 
@@ -173,7 +173,7 @@ Look for `False.elim`. It takes the proof of `False` and produces the goal.
 
 ### Hint 3
 
-`exact False.elim h`.
+Supply the impossible hypothesis to the eliminator and let the goal determine its result type.
 
 ## notFalse
 
@@ -187,7 +187,7 @@ Look for `False.elim`. It takes the proof of `False` and produces the goal.
 
 ### Hint 3
 
-`intro h` then `exact h`.
+After naming the input, compare its type to the remaining goal.
 
 ## fstOfAnd
 
@@ -201,7 +201,7 @@ The goal is only `p`. The proof of `q` is irrelevant.
 
 ### Hint 3
 
-`exact And.left h`.
+Project the first component, then use the tactic that supplies a value of exactly the goal type.
 
 # lesson03
 
@@ -227,11 +227,11 @@ Two booleans give four combinations. `cases` works on each variable.
 
 ### Hint 2
 
-Nested `cases` is enough. No rewrite lemma mentions `&&`.
+Split both input values so that both uses of `&&` can compute.
 
 ### Hint 3
 
-`cases a <;> cases b <;> rfl`.
+Use `<;>` to apply the second split in both branches. Each resulting equality should compute.
 
 ## double_add_zero
 
@@ -245,7 +245,7 @@ Nested `cases` is enough. No rewrite lemma mentions `&&`.
 
 ### Hint 3
 
-First step: `rw [Nat.add_zero]`. Second step: `rfl`, because `double n` is defined as `n + n`.
+Rewrite the argument in a calc step. The definition of double explains the next equality.
 
 ## eq_symm
 
@@ -273,7 +273,7 @@ You have a path `a = b` and `b = c`. Rewrite the goal along that path.
 
 ### Hint 3
 
-`rw [h₁, h₂]`.
+Start with the equality whose left side is a, then use the equality about b.
 
 ## append_step
 
@@ -293,7 +293,7 @@ By definition, `append (x :: xs) []` is `x :: append xs []`. Point `rw` at `h` a
 
 ### Hint 1
 
-`incr (some m)` computes to `some (m + 1)` once `m` is a concrete expression it can see. `n + 0` is noise around `n`.
+`incr (some m)` computes to `some (m + 1)` even when `m` is a variable. `n + 0` is noise around `n`.
 
 ### Hint 2
 
@@ -313,7 +313,7 @@ Unfold `addZero` and the `add` arm of `eval` by computation, not by a library se
 
 ### Hint 2
 
-After `rfl` steps you should see `eval e + 0`. That is `Nat.add_zero`.
+After unfolding, look for `eval e + 0`. What does adding zero on the right do?
 
 ### Hint 3
 
@@ -389,7 +389,7 @@ The body is `f` applied to `f a`.
 
 ### Hint 3
 
-`cases b <;> rfl`.
+Split the Boolean, then check whether both sides compute to the same value in each branch.
 
 ## not_true_and_false
 
@@ -417,7 +417,7 @@ Assume `True ∧ False`. You only need the half that is impossible.
 
 ### Hint 3
 
-`cases d <;> rfl`.
+After splitting the door, try reflexivity on each branch.
 
 ## toggle_not_id
 
@@ -451,7 +451,7 @@ The equality becomes `1 = 0`. `cases` closes a proof of the negation.
 
 ### Hint 1
 
-`penalty false` returns its grade unchanged. The only non-definitional step is `g + 0`.
+`penalty false` returns its grade unchanged. Which argument does addition inspect in `g + 0`?
 
 ### Hint 2
 
@@ -459,7 +459,7 @@ The equality becomes `1 = 0`. `cases` closes a proof of the negation.
 
 ### Hint 3
 
-`rfl`, then `rw [Nat.add_zero]`.
+The two sides already compute to the same term. Which tactic checks that?
 
 ## add_is_not_mul
 

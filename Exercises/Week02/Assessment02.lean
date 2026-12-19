@@ -1,6 +1,9 @@
 import Init
 
 /-!
+Quick read — A peephole is a small pattern in the code. Check a replacement
+locally before reasoning about the whole tree.
+
 # Week 2 · Assessment — Induction, accumulators, automation, and a peephole
 
 Same `Expr` as Lesson 04, copied so this file builds alone.

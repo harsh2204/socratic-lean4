@@ -1,4 +1,7 @@
 /-
+Quick read — A dependent type can mention a value. Fin n stores an index below n.
+In { x // P x }, ⟨x, h⟩ packages the data with evidence that it follows the rule.
+
 EXERCISE. Prove every `sorry`. Leave the definitions and the `#guard` tests alone.
 This file imports only the Lean prelude and `Std`, so it also runs unchanged at
 https://live.lean-lang.org .
@@ -15,7 +18,7 @@ Two ways to say that:
 
 Socratic prompts (answer before you read the proofs):
 
-1. Predict. `ePush` typechecks with hypothesis `s.length ≤ cap`, then returns
+1. Predict. `loosePush` typechecks with hypothesis `s.length ≤ cap`, then returns
    `x :: s`. Can the result have length `cap + 1`?
 2. Spot the flaw. Which mistakes does `Fin n` reject that a bare `Nat` index
    plus a later theorem can only catch after the fact?

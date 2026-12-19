@@ -1,9 +1,21 @@
 import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   base: '/socratic-lean4/',
-  plugins: [react()],
+  build: {
+    rolldownOptions: {
+      // This is a client-only site. Radix marks client modules for server-component frameworks.
+      checks: { moduleLevelDirective: false },
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'framework', test: /node_modules/ },
+            { name: 'exercises', test: /Exercises\// },
+          ],
+        },
+      },
+    },
+  },
   server: {
     fs: {
       allow: ['..'],

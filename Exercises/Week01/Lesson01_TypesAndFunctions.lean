@@ -1,4 +1,7 @@
 /-!
+Quick read — Read α as a generic type, A → B as a function and × as a pair. Bool
+has true and false. In x :: xs, x is the first item and xs is the rest.
+
 @exercise lesson01
 @title Types and Functions
 @week 1
@@ -35,7 +38,7 @@ def swapPair {α β : Type} (p : α × β) : β × α :=
 /-
 Socratic prompt. `swapPair (1, true)` has type `Bool × Nat`.
 The equation `swapPair (1, true) = (1, true)` is not a failing test:
-it is ill-typed. Uncomment the guard below and read the error.
+it is ill-typed. Copy the guard outside this block, remove `--` and read the error.
 Which side of `==` did the compiler reject?
 
 -- #guard swapPair (1, true) == (1, true)
@@ -48,9 +51,9 @@ inductive Traffic where
   deriving Repr, BEq, DecidableEq
 
 /-
-Socratic prompt. `Traffic` has three constructors. A function out of
-`Traffic` is a spec that names every constructor. Uncomment the
-definition and read which constructor the compiler still expects.
+Socratic prompt. A function on `Traffic` must handle all three constructors.
+Copy the definition outside this block and remove the leading `--` markers.
+Which input does the compiler still expect?
 
 -- def brokenNext : Traffic → Nat
 --   | .red => 0

@@ -1,4 +1,7 @@
 /-!
+Quick read — ++ joins code lists. Option.bind runs the next part only after
+success. Keep the caller’s stack in view when tracing compiled expressions.
+
 # Week 6 · Lesson 2 — A Verified Stack Compiler (exercise)
 
 Replace each `sorry`. The definitions are complete, and the `#guard`
@@ -13,7 +16,7 @@ The inductive step is not a walk over instructions. It is the concatenation lemm
 
 `exec env (program1 ++ program2) stack = (exec env program1 stack).bind (exec env program2)`
 
-Push compiles to `push`, a variable to `load`, and `a + b` to
+A literal compiles to `push`, a variable to `load`, and `a + b` to
 `compile a ++ (compile b ++ [add])`. The right operand sits above the left
 on the stack, so `add` computes `left + right`.
 

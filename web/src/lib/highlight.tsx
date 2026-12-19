@@ -28,6 +28,21 @@ const KEYWORDS = new Set([
   'rfl',
   'rw',
   'cases',
+  'induction',
+  'generalizing',
+  'revert',
+  'generalize',
+  'simp',
+  'omega',
+  'grind',
+  'decide',
+  'bv_decide',
+  'termination_by',
+  'decreasing_by',
+  'do',
+  'vcgen',
+  'macro_rules',
+  'elab',
   'calc',
   'apply',
   'constructor',
@@ -101,7 +116,7 @@ type LeanCodeProps = {
 export function LeanCode({ source, className }: LeanCodeProps) {
   const tokens = tokenizeLean(source)
   return (
-    <pre className={className ?? 'code-block'}>
+    <pre tabIndex={0} className={className ?? 'code-block'} aria-label={className ? 'Exercise source' : 'Lean excerpt'}>
       <code>
         {tokens.map((token, tokenIndex) => (
           <Fragment key={tokenIndex}>

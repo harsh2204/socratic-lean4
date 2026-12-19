@@ -1,6 +1,9 @@
 import Lean
 
 /-!
+Quick read — A macro expands syntax. A tactic builds a proof for Lean to check. A
+successful tactic can leave the goal unchanged, so count attempts.
+
 # Week 6 · Lesson 4 — Tactics, Macros, and a Bridge to Mathlib (exercise)
 
 Replace each `sorry`. The definitions are complete, and the `#guard`
@@ -13,8 +16,8 @@ that proof for you.
 
 `vm[...]` is custom syntax. `macro_rules` turns it into a `List Instr`.
 `vm_step` is itself a tactic macro. `crush_vm`, written with `elab`, repeats
-`vm_step` at most eight times and `split`s a stuck `match`. The bound matters:
-`repeat` around a `try` that always succeeds never returns.
+a round of VM simplification and case splitting at most eight times.
+On a stuck goal, `repeat` around a `try` can keep succeeding without progress.
 
 `crush_vm` closes
 
@@ -36,10 +39,8 @@ Mathlib is the next library, not a different logic.
 * Loogle (https://loogle.lean-lang.org) finds a lemma from the shape of its
   type, for example `?a + 0 = ?a`.
 
-MiniVM's lemmas are about inductive types you just declared, so those
-search tools have nothing to find until the goal leaves this language.
-The method — state the fact, search, discharge — is the same one you used
-by hand.
+Search can find existing lemmas, including ones about integers. For a new
+machine instruction, which fact might you need to prove yourself first?
 -/
 
 namespace Week06.Metaprogramming

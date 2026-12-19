@@ -1,4 +1,7 @@
 /-!
+Quick read — Big-step rules describe the final answer. Small-step rules describe
+one move. Determinism means two legal results from the same input must agree.
+
 # Week 6 · Lesson 1 — Operational Semantics (exercise)
 
 Replace each `sorry`. The definitions are complete, and the `#guard`
